@@ -60,7 +60,7 @@ not_ams_activities = [
     #
     newNotAmsActInfo(month_start_day______, month_end_day________, "DNF助手编年史"),
     newNotAmsActInfo("2025-06-20 00:00:00", "2029-03-31 23:59:59", "绑定手机活动"),
-    newNotAmsActInfo("2026-06-11 00:00:00", "2026-11-26 23:59:59", "回流引导秘籍"),
+    newNotAmsActInfo("2026-11-26 00:00:00", "2027-04-23 23:59:59", "回流引导秘籍"),
     newNotAmsActInfo("2026-11-03 10:00:00", "2026-12-06 23:59:59", "助手限定活动_2"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2027-01-06 18:00:00", "DNF落地页活动_ide"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2026-12-27 23:59:59", "DNF井盖杯决斗场"),

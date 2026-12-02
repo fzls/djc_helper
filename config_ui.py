@@ -3071,6 +3071,7 @@ class FunctionSwitchesConfigUi(QWidget):
             ("助手限定活动_2", "get_dnf_helper_limit_act_2"),
             ("DNF落地页活动", "get_dnf_luodiye"),
             ("DNF井盖杯决斗场", "get_dnf_jinggai_pk"),
+            ("WeGame活动", "get_dnf_wegame"),
         ],
         "QQ空间pskey": [
             ("集卡", "get_ark_lottery"),
@@ -3085,7 +3086,6 @@ class FunctionSwitchesConfigUi(QWidget):
             ("井盖杯强者之路", "get_dnf_jinggai_stronger"),
             ("DNF格斗大赛", "get_dnf_pk"),
             ("DNF心悦wpe", "get_dnf_xinyue"),
-            ("WeGame活动", "get_dnf_wegame"),
             ("夏日礼包", "get_dnf_summer_gift_act"),
             ("kol勇士召回", "get_dnf_kol_recall"),
             ("colg其他活动", "get_colg_other_act"),

@@ -64,6 +64,7 @@ not_ams_activities = [
     newNotAmsActInfo("2026-11-03 10:00:00", "2026-12-06 23:59:59", "助手限定活动_2"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2027-01-06 18:00:00", "DNF落地页活动_ide"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2026-12-27 23:59:59", "DNF井盖杯决斗场"),
+    newNotAmsActInfo("2026-11-27 00:00:00", "2026-12-23 23:59:59", "WeGame活动"),
     #
     # 已过期活动
     #
@@ -71,7 +72,6 @@ not_ams_activities = [
     newNotAmsActInfo("2026-10-15 09:00:00", "2026-11-15 23:59:59", "井盖杯强者之路"),
     newNotAmsActInfo("2026-09-28 10:00:00", "2026-11-01 23:59:59", "DNF格斗大赛"),
     newNotAmsActInfo("2026-09-10 10:00:00", "2026-10-15 23:59:59", "DNF心悦wpe"),
-    newNotAmsActInfo("2026-09-10 10:00:00", "2026-10-15 23:59:59", "WeGame活动"),
     newNotAmsActInfo("2026-07-08 00:00:00", "2026-08-19 23:59:59", "夏日礼包"),
     newNotAmsActInfo("2026-06-11 09:30:00", "2026-07-08 23:59:59", "kol勇士召回"),
     newNotAmsActInfo("2026-06-11 09:30:00", "2026-07-08 23:59:59", "colg其他活动"),
@@ -136,6 +136,7 @@ act_name_to_url = {
     "助手限定活动_2": "https://dzhu.qq.com/fe/dnf/lucky-coin-nov/",
     "DNF落地页活动_ide": "https://dnf.qq.com/cp/celebration/index.html",
     "DNF井盖杯决斗场": "https://dnf.qq.com/cp/a20261126covers/",
+    "WeGame活动": "https://dnf.qq.com/cp/a20261102wegame/index.html",
     #
     # 已过期活动
     #
@@ -143,7 +144,6 @@ act_name_to_url = {
     "井盖杯强者之路": "https://dnf.qq.com/cp/a20261015covers3/index.html",
     "DNF格斗大赛": "https://dnf.qq.com/cp/a202609pvp/index.html",
     "DNF心悦wpe": "https://act.xinyue.qq.com/tgclub/act/a9b4e7c93b0e1494a9b342054c44cb869/index.html",
-    "WeGame活动": "https://dnf.qq.com/cp/a20260909wegame/index.html",
     "夏日礼包": "https://dnf.qq.com/cp/a20260709gift/index.html",
     "kol勇士召回": "https://dnf.qq.com/cp/a20260611token/page.html",
     "colg其他活动": "https://hub.bbs.colg.cn/activity/summer_celebration/2026/index.html",
@@ -289,7 +289,7 @@ class Urls:
             "eas_url", "eas_refer", "iType", "iPage", "type", "sUin", "dayNum", "iFarmland", "fieldId", "sRice", "packageId", "targetId", "myId", "id", "iCardId", "iAreaId", "sRole", "drinksId",
             "gameId", "score", "loginDays", "iSuccess", "iGameId", "sAnswer", "index", "u_stage", "u_task_index", "u_stage_index", "num", "sPartition", "sPlatId", "source", "iIndex", "giftId", "iCode",
             "sDay", "iNum", "hour", "week", "points", "taskId", "workId", "iPackageIndex", "camp", "inviteCode", "npcIndex", "iRegisterUin", "iRoleId", "iArea", "iJob", "rewardId", "indexKey", "cardIndex",
-            "sPass", "rewardIndex", "sTaskKey",
+            "sPass", "rewardIndex", "sTaskKey", "iTier",
         ]
         # 其他链接需要默认填充的空参数
         # re: 这个不是公共参数的意思，这里额外是补充的空值参数，比如非ame和ide的其他活动链接中需要的参数
@@ -358,7 +358,7 @@ class Urls:
         self.ide_iActivityId_dnf_shenjie_grow_up_v3 = "97_JFFynS"  # DNF神界成长之路三期
         self.ide_iActivityId_dnf_snk = "43_L5dwVl"  # DNFxSNK
         self.ide_iActivityId_dnf_kanina = "89_On7Z0H"  # DNF卡妮娜的心愿摇奖机
-        self.ide_iActivityId_dnf_wegame = "3_lXCivK"  # WeGame活动
+        self.ide_iActivityId_dnf_wegame = "31_9oVm7r"  # WeGame活动
         self.ide_iActivityId_weiyang_compensate = "4_ttG6gw"  # 喂养删除补偿
         self.ide_iActivityId_dnf_socialize = "25_KHIbP0"  # 回流攻坚队
         self.ide_iActivityId_dnf_star_and_wish = "71_ptNFnW"  # 嘉年华星与心愿

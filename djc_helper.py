@@ -691,6 +691,7 @@ class DjcHelper:
             ("助手限定活动_2", self.dnf_helper_limit_act_2), # 土罐的幸运金币
             ("DNF落地页活动_ide", self.dnf_luodiye_ide),
             ("DNF井盖杯决斗场", self.dnf_jinggai_pk),
+            ("WeGame活动", self.dnf_wegame),
         ]
 
     def expired_activities(self) -> list[tuple[str, Callable]]:
@@ -702,7 +703,6 @@ class DjcHelper:
             ("井盖杯强者之路", self.dnf_jinggai_stronger),
             ("DNF格斗大赛", self.dnf_pk),
             ("DNF心悦wpe", self.dnf_xinyue_wpe),
-            ("WeGame活动", self.dnf_wegame),
             ("夏日礼包", self.dnf_summer_gift_act),
             ("kol勇士召回", self.dnf_kol_recall),
             ("colg其他活动", self.colg_other_act),
@@ -7830,7 +7830,7 @@ class DjcHelper:
         self.check_dnf_wegame_ide()
 
         def query_info() -> tuple[int, int]:
-            res = self.dnf_wegame_ide_op("初始化", "500525", print_res=False)
+            res = self.dnf_wegame_ide_op("初始化", "643228", print_res=False)
             raw_info = res["jData"]
 
             # 红包个数
@@ -7845,26 +7845,51 @@ class DjcHelper:
 
         # self.dnf_wegame_ide_op("抽取礼包助力基金", "528842")
 
-        self.dnf_wegame_ide_op("见面礼包", "612122")
+        self.dnf_wegame_ide_op("见面礼-AI111126-3", "643238")
 
-        self.dnf_wegame_ide_op("幸运抽奖", "612123")
+        async_message_box(
+            "wegame活动可以组队完成任务，请自行与他人完成组队",
+            "WeGame活动 组队提示-26.12",
+            show_once=True,
+            open_url=get_act_url("WeGame活动"),
+        )
 
-        self.dnf_wegame_ide_op("获取积分-每日通关深渊", "612124")
-        self.dnf_wegame_ide_op("获取积分-每周通关末世录", "612127")
-        self.dnf_wegame_ide_op("获取积分-每周通关米歇尔", "612129")
+        tasks = [
+            ("任务1-每日WeGame登录", "643440"),
+            ("任务2-每日通关太初誓约", "643441"),
+            ("任务3-每日通关深渊", "643442"),
+            ("任务4-每周通关未世录", "643443"),
+            ("任务5-每周通关米歇尔", "643444"),
+            ("任务6-每日分享", "643445"),
+        ]
+        for name, flowid in tasks:
+            self.dnf_wegame_ide_op(name, flowid)
+            time.sleep(3)
 
         # self.dnf_wegame_ide_op("积分抽奖礼包", "556451")
-        self.dnf_wegame_ide_op("积分兑换礼包 - 尝试领取 红10券-30积分", "612153", index=6)
+        self.dnf_wegame_ide_op("兑换奖池奖励-远古的黄金增幅书", "643244", iTier="9")
+
+        self.dnf_wegame_ide_op("嘉年华幸运抽奖-AI111126-3", "643245")
+
+        rewards = [
+            ("装备品级调整箱礼盒（1个）×1", "0"),
+            ("深渊入场：终末之启示礼盒（100个）×1", "1"),
+            ("黑钻15天×1", "2"),
+            ("神器星蕴石自选礼盒×1", "3"),
+        ]
+        for name, index in rewards:
+            self.dnf_wegame_ide_op(f"领取奖励加倍-{name}", "643246", iTier=index)
+            time.sleep(3)
 
         act_config = get_not_ams_act("WeGame活动")
         if will_act_expired_in(act_config.dtEndTime, datetime.timedelta(days=5)):
             async_message_box(
                 (
-                    "wegame活动即将结束，请在点击确认后弹出的活动页面中自行在最下方兑换剩余的积分（小助手只会尝试帮你领取 红10券）\n"
+                    "wegame活动即将结束，请在点击确认后弹出的活动页面中自行兑换剩余的积分（小助手只会尝试帮你领取 远古的黄金增幅书）\n"
                     "\n"
                     f"结束日期为 {act_config.dtEndTime}"
                 ),
-                "WeGame活动积分兑换提示-26.9",
+                "WeGame活动积分兑换提示-26.12",
                 show_once_daily=True,
                 open_url=get_act_url("WeGame活动"),
             )
@@ -12090,6 +12115,6 @@ if __name__ == "__main__":
         djcHelper.get_bind_role_list()
 
         # djcHelper.dnf_kol()
-        djcHelper.dnf_jinggai_pk()
+        djcHelper.dnf_wegame()
 
     pause()

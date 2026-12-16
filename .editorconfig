@@ -9,13 +9,13 @@ charset = utf-8
 trim_trailing_whitespace = true
 insert_final_newline = true
 
-[*.md]
+[*.{md,MD}]
 trim_trailing_whitespace = false
 
 [Makefile]
 indent_style = tab
 
-[{*.yml, *.yaml}]
+[{*.yml,*.yaml}]
 indent_size = 2
 
 [*.bat]
@@ -23,6 +23,8 @@ end_of_line = crlf
 
 [*.txt]
 indent_size = 2
+
+[utils/notices.txt]
 insert_final_newline = false
 
 [*.py]

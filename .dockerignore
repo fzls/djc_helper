@@ -7,6 +7,7 @@ test/
 .idea/
 _update_temp_dir/
 card_secrets/
+data/
 
 .coverage
 .use_by_myself
@@ -20,11 +21,13 @@ pay_by_month.py
 test.py
 upload_cookie.json
 
+**/AGENTS.md
 **/*.mypy_cache
 **/*.pytest_cache
 **/__pycache__
 **/.cached
 **/.db
+**/.db_v2
 **/.first_run
 **/logs
 **/chrome_portable_*

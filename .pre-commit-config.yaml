@@ -5,9 +5,9 @@ exclude: |
       # source code directory
       ^(lanzou|test)/|
       # others
-      ^(.cached|.db|.mypy_cache|.pytest_cache|.venv|.venv_dev|.tox|logs|releases)/|
+      ^(\.cached|\.db|\.mypy_cache|\.pytest_cache|\.venv|\.venv_dev|\.tox|logs|releases)/|
       # source code files
-      ^(qt_collapsible_box.py|utils/notices.txt)$
+      ^(qt_collapsible_box\.py|utils/notices\.txt)$
 repos:
   # note: use following cmd to update repo rev to latest version
   #     export http_proxy=socks5://127.0.0.1:10808 https_proxy=socks5://127.0.0.1:10808
@@ -31,6 +31,7 @@ repos:
     rev: v4.6.0
     hooks:
       - id: trailing-whitespace
+        args: [ --markdown-linebreak-ext=md ]
       - id: end-of-file-fixer
       - id: fix-encoding-pragma
         args: [ --remove ]
@@ -75,7 +76,6 @@ repos:
         args:
 #          - --write-changes
           - --ignore-words-list=millseconds,te,aci,checkIn,aks,checkin
-          - --skip="*.csv,*.json"
           - --quiet-level=2
         exclude_types: [csv, json, html]
         exclude: ^utils/reference_data/

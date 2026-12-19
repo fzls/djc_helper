@@ -289,7 +289,7 @@ class Urls:
             "eas_url", "eas_refer", "iType", "iPage", "type", "sUin", "dayNum", "iFarmland", "fieldId", "sRice", "packageId", "targetId", "myId", "id", "iCardId", "iAreaId", "sRole", "drinksId",
             "gameId", "score", "loginDays", "iSuccess", "iGameId", "sAnswer", "index", "u_stage", "u_task_index", "u_stage_index", "num", "sPartition", "sPlatId", "source", "iIndex", "giftId", "iCode",
             "sDay", "iNum", "hour", "week", "points", "taskId", "workId", "iPackageIndex", "camp", "inviteCode", "npcIndex", "iRegisterUin", "iRoleId", "iArea", "iJob", "rewardId", "indexKey", "cardIndex",
-            "sPass", "rewardIndex", "sTaskKey", "iTier",
+            "sPass", "rewardIndex", "sTaskKey", "iTier", "sLevelKey",
         ]
         # 其他链接需要默认填充的空参数
         # re: 这个不是公共参数的意思，这里额外是补充的空值参数，比如非ame和ide的其他活动链接中需要的参数

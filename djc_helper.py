@@ -6881,7 +6881,7 @@ class DjcHelper:
         for gift_index, require_lottery_count in login_gifts_list:
             if jFinishedLotteryCount >= require_lottery_count:
                 self.dnf_luodiye_ide_op(
-                    f"[{gift_index}] 累积抽奖次数奖励 {require_lottery_count}次", "646571", index=gift_index
+                    f"[{gift_index}] 累积抽奖次数奖励 {require_lottery_count}次", "646571", sLevelKey=require_lottery_count
                 )
                 time.sleep(3)
             else:
@@ -12115,6 +12115,6 @@ if __name__ == "__main__":
         djcHelper.get_bind_role_list()
 
         # djcHelper.dnf_kol()
-        djcHelper.dnf_wegame()
+        djcHelper.dnf_luodiye_ide()
 
     pause()

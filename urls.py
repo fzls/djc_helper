@@ -61,13 +61,13 @@ not_ams_activities = [
     newNotAmsActInfo(month_start_day______, month_end_day________, "DNF助手编年史"),
     newNotAmsActInfo("2025-06-20 00:00:00", "2029-03-31 23:59:59", "绑定手机活动"),
     newNotAmsActInfo("2026-11-26 00:00:00", "2027-04-23 23:59:59", "回流引导秘籍"),
-    newNotAmsActInfo("2026-11-03 10:00:00", "2026-12-06 23:59:59", "助手限定活动_2"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2027-01-06 18:00:00", "DNF落地页活动_ide"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2026-12-27 23:59:59", "DNF井盖杯决斗场"),
     newNotAmsActInfo("2026-11-27 00:00:00", "2026-12-23 23:59:59", "WeGame活动"),
     #
     # 已过期活动
     #
+    newNotAmsActInfo("2026-11-03 10:00:00", "2026-12-06 23:59:59", "助手限定活动_2"),
     newNotAmsActInfo("2026-10-19 00:00:00", "2026-11-08 23:59:59", "助手限定活动_3"),
     newNotAmsActInfo("2026-10-15 09:00:00", "2026-11-15 23:59:59", "井盖杯强者之路"),
     newNotAmsActInfo("2026-09-28 10:00:00", "2026-11-01 23:59:59", "DNF格斗大赛"),
@@ -133,13 +133,13 @@ act_name_to_url = {
     "DNF助手编年史": "dnf助手左侧栏",
     "绑定手机活动": "https://dnf.qq.com/cp/a20230817info/",
     "回流引导秘籍": "https://dnf.qq.com/cp/a20260107guide/",
-    "助手限定活动_2": "https://dzhu.qq.com/fe/dnf/lucky-coin-nov/",
     "DNF落地页活动_ide": "https://dnf.qq.com/cp/celebration/index.html",
     "DNF井盖杯决斗场": "https://dnf.qq.com/cp/a20261126covers/",
     "WeGame活动": "https://dnf.qq.com/cp/a20261102wegame/index.html",
     #
     # 已过期活动
     #
+    "助手限定活动_2": "https://dzhu.qq.com/fe/dnf/lucky-coin-nov/",
     "助手限定活动_3": "https://dzhu.qq.com/fe/dnf/activity_template/",
     "井盖杯强者之路": "https://dnf.qq.com/cp/a20261015covers3/index.html",
     "DNF格斗大赛": "https://dnf.qq.com/cp/a202609pvp/index.html",

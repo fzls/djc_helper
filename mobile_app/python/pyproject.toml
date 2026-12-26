@@ -1,0 +1,14 @@
+[project]
+name = "djc-helper-mobile"
+version = "0.1.0"
+description = "DNF蚊子腿小助手移动端内嵌 Python 运行时"
+requires-python = ">=3.12"
+dependencies = [
+    "requests==2.31.0",
+    "requests-toolbelt==1.0.0",
+    "chardet==5.2.0",
+    "charset-normalizer==3.3.2",
+    "pycryptodome==3.23.0",
+    "toml==0.10.2",
+    "colorlog==6.7.0",
+]

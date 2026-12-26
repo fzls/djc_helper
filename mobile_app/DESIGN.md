@@ -1,0 +1,266 @@
+# 小助手移动端 App v1 设计方案（Android 先行，iOS 复用）
+
+> v4.1 修订：第四轮审核已确认「方案文档层面通过，可进入 P0」。本版补齐 P0 门槛与不通过时的降级条件、运行入口配置一致性、敏感数据与系统备份防泄漏、闭包自检误报、selenium stub 层级、日志节流与首启契约。
+
+## 1. 目标与已确认决策
+
+| 决策项 | 结论 |
+|---|---|
+| 运行位置 | **全部在用户手机本地**，账号密码、Cookie/skey、配置、缓存均不出设备；不依赖远程电脑或服务器 |
+| 分发 | 自架网盘 + QQ 群文件，不追求应用市场上架，包体积与审核不是约束 |
+| 后台 | **v1 完全不考虑后台运行**，先把功能实现；跑通后再评估 Android 前台服务/WorkManager、iOS BGTaskScheduler 等；用户切后台导致运行中断属预期行为 |
+| 账号范围 | **v1 只支持单账号**；多账号及并发登录留到 P2 再设计 |
+| 技术栈 | Flutter（UI + WebView）+ `serious_python`（内嵌 CPython 3.12/3.13），dart-bridge 同进程通信 |
+| PC 改动 | **仅 2 处**：新增 `activity_switches.py` + `config_ui.py` 改 1~2 行 import；其余 PC 源码零改动 |
+| 登录 | **只保证 `QQLogin` 的公开输入/输出契约一致**，移动端用独立顶层全自动实现替换 `qq_login` 模块；v1 不支持 `by_hand`，只支持 `qr_login` / `auto_login` |
+| 配置界面 | 复刻 `config_ui.py` 的 Tab / 折叠分组 / 中文标签 / 操作按钮（Clash 式结构同构），活跃活动开关表共用 |
+| 并发 | v1 单账号串行；P2 再引入 `ThreadPoolExecutor` 多账号并发、登录串行与 DB 锁 |
+| 落地顺序 | Android 先跑通，再复用到 iOS WKWebView |
+
+## 2. 总体架构
+
+```
+┌───────────────────────── Flutter App (Dart) ─────────────────────────┐
+│  配置界面(复刻 config_ui.py)   运行页/日志页   账号表单              │
+│  ────────────────────────────────────────────────────────────────    │
+│  Host Bridge (dart_bridge 双向)      InAppWebView (flutter_inappwebview)│
+│   ├─ config.get / config.save        ├─ 顶层 ptlogin / 各目标域名     │
+│   ├─ config.switches                 ├─ CookieManager(含 HttpOnly)   │
+│   ├─ browser.* (open/eval/cookies)   ├─ 登录前 clearCookies          │
+│   ├─ ui.alert / ui.confirm           └─ shouldOverrideUrlLoading     │
+│   └─ runtime.log / runtime.print        拦截 mqq:// 拉起 QQ 与回跳    │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │ dart_bridge (同进程请求-响应 + 命令)
+┌───────────────────────────────▼──────────────────────────────────────┐
+│  内嵌 CPython (serious_python)                                        │
+│  ┌──────────────────── mobile_adapter/ ─────────────────────┐        │
+│  │ bootstrap.py   stub→chdir→patch util/usage→装DB锁→注入   │        │
+│  │ platform.py    平台函数、日志/stdout 回调                  │        │
+│  │ browser.py     IMobileBrowser（顶层页面 + CookieManager） │        │
+│  │ qq_login.py    同契约全自动登录实现（替换 sys.modules）    │        │
+│  │ db_lock.py     DBInterface/with_cache/urls 三类补丁        │        │
+│  │ runtime.py     配置 API、命令队列、单账号运行编排          │        │
+│  └───────────────────────────┬───────────────────────────────┘        │
+│                              │ 直接 import（同一份源码，不拷贝）       │
+│  ┌───────────────────────────▼───────────────────────────────┐        │
+│  │ 仓库根目录核心模块（完整闭包见 §4）+ utils/reference_data │
+│  └───────────────────────────────────────────────────────────┘        │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+**核心解耦点**：`djc_helper.py` 只 `from qq_login import LoginResult, QQLogin` 并调用 `QQLogin(...).login(...)` / `.qr_login(...)`，消费 `LoginResult` 的同名字段。移动端在 `sys.modules["qq_login"]` 注入 `mobile_adapter/qq_login.py`，**PC 的 `qq_login.py` 及其 11 处 `switch_to.frame`、PC 选择器与对应导入链全部不进入手机运行时**。
+
+## 3. 文件与目录规划
+
+### 仓库根目录改动（仅 2 处）
+1. **新增 `activity_switches.py`**：无 Qt 依赖的纯数据模块，定义
+   `act_category_to_act_desc_switch_list`、`expired_act_category_to_act_desc_switch_list`。
+2. **`config_ui.py` 改 1~2 行**：顶部 `from activity_switches import ...`，在 `FunctionSwitchesConfigUi` 类内**保留同名类属性**：
+   ```python
+   act_category_to_act_desc_switch_list = act_category_to_act_desc_switch_list
+   expired_act_category_to_act_desc_switch_list = expired_act_category_to_act_desc_switch_list
+   ```
+   保证 `config_ui.py:3250` / `:3276` 的 `self.act_category_to_act_desc_switch_list` 不报 `AttributeError`，内部逻辑完全不动。
+
+### 新增 `mobile_app/`
+```
+mobile_app/
+├── DESIGN.md
+├── python/
+│   ├── pyproject.toml
+│   ├── requirements_mobile.txt
+│   ├── main.py                   # bootstrap.bootstrap() → runtime.start()
+│   └── mobile_adapter/
+│       ├── bootstrap.py          # stub / chdir / patch / DB锁 / sys.modules 注入
+│       ├── platform.py           # 平台函数、日志/stdout 回调
+│       ├── browser.py            # IMobileBrowser + MobileBrowser
+│       ├── qq_login.py           # 同契约全自动登录实现（核心）
+│       ├── db_lock.py            # DBInterface / with_cache / urls 三类补丁
+│       └── runtime.py            # 配置 API、dart_bridge 命令队列、单账号编排
+├── flutter/
+│   ├── lib/
+│   │   ├── main.dart
+│   │   ├── bridge/ webview/ config_ui/ runtime_ui/
+│   └── pubspec.yaml
+└── build/
+    ├── sync_core.py              # 同步核心 .py + 资源 + 清洗后的首启模板 + 闭包自检
+    └── build_android.sh / .bat
+```
+
+**忽略规则**：`.gitignore` / `.dockerignore` 补 `mobile_app/python/_core/`、`mobile_app/flutter/.dart_tool/`、`mobile_app/flutter/build/`、`mobile_app/python/build/`，防止 `Dockerfile` 的 `COPY . .` 把 Flutter 工程与构建产物打进镜像。
+
+**`sync_core.py` 复用机制与闭包自检**：构建期把根目录核心模块与资源同步到 `mobile_app/python/_core/`（自动生成，不提交副本）；同时做**自动依赖闭包校验**（发现未同步的本地模块即报错），防止 PC 后续新增 import 时手机端漏同步。当前闭包共 44 个本地模块（已复核闭合）。自检**只扫模块顶层 import**，或维护「函数内可选导入」白名单（如 `util.py:393-394` 在 `message_box` 的 Windows/Qt 分支内的 `from PyQt5.QtWidgets import QApplication` / `from qt_wrapper import show_message`），避免误报缺 `qt_wrapper.py`。
+
+## 4. 依赖闭包与资源文件
+
+- **同步的本地模块**：`djc_helper.py`、`config.py`、`data_struct.py`、`dao.py`、`urls.py`、`setting.py`、`setting_def.py`、`settings/`、`game_info.py`、`encrypt.py`、`sign.py`、`network.py`、`db_def.py`、`db.py`、`first_run.py`、`json_parser.py`、`exceptions_def.py`、`black_list.py`、`server.py`、`version.py`、`activity_switches.py`、`util.py`、`log.py`、`const.py`、`usage_count.py`、`notice.py`、`show_usage.py`、`pool.py`；以及为 `main_def.get_user_buy_info` 兜底链所需的 `main_def.py`、`config_cloud.py`、`update.py`、`upload_lanzouyun.py`、`download.py`、`alist.py`、`compress.py`、`lanzou/`、`ga.py`、`ga4.py`。
+- **不同步 / 被替换**：PC 的 `qq_login.py`（mobile 侧以同契约模块注入 `sys.modules`）、`config_ui.py`、`main.py`、`auto_updater.py`、`qt_wrapper.py`、`qt_collapsible_box.py`、各 `_*.py` 与 `test_*.py`。
+- **非 `.py` 资源**：`utils/reference_data/djc_biz_list.json`（`game_info.py:24`）、`utils/reference_data/public_key.der`（`config.py:1110`）、`utils/reference_data/` 其余文件、`config.example.toml`。
+- **首启配置模板安全**：**禁止直接拷贝开发机仓库根目录的 `config.toml`**（配置工具会回写，可能含真实账号/skey/密码，AGENTS.md 有专门提醒；本工作树当前是干净默认值，但不能依赖这一点）。构建脚本从 `config.example.toml` 生成清洗后的模板，并清空 `account_configs` 或显式设 `enable = false`，再打包进 App。首次启动时 seed 到 App **可写数据目录**的 `config.toml`；seed 触发点在 Python 初始化阶段（`bootstrap` 之后、`runtime.start` 之前），seed 前 `config.get` 返回**带完整默认字段且 `account_configs = []` 的空配置模板**（由 `Config()` 序列化生成，而非仅 `{"account_configs": []}`），不让 `load_config` 直接抛异常；seed 失败时经 `ui.alert` 明确提示并终止本次运行。代码目录与数据目录分离（iOS app bundle 只读），`os.chdir(user_data_dir)` 后再把 `_core` 与 `utils/reference_data` 加入 `sys.path` / 复制到数据目录。
+- **依赖（`requirements_mobile.txt`）**：`requests`、`requests-toolbelt`、`chardet`、`charset-normalizer`、`pycryptodome`、`toml`、`colorlog`。**去掉 `selenium`**：`util.py:33` 仅顶层 `import selenium.common.exceptions`（`:106` 用 `TimeoutException`），stub 需建立 `selenium`、`selenium.common`、`selenium.common.exceptions` 三级模块层级与对应异常类属性，不能只放一个空模块。`psutil`、`leancloud`、`pywin32`、`PyQt5`、`selenium` 全用 `sys.modules` stub。
+
+## 5. 移动端登录模块（同契约、独立全自动实现）
+
+### 5.1 接口契约（与 PC `qq_login.py` 完全一致）
+```python
+class LoginResult(ConfigInterface):
+    # 字段与默认值与 PC 完全一致，必须支持无参 LoginResult() 构造：
+    # uin="", skey="", openid="", p_skey="", vuserid="", qc_openid="",
+    # qc_k="", apps_p_skey="", xinyue_openid="", xinyue_access_token="",
+    # qc_access_token="", qc_nickname="", iwan_openid="", iwan_access_token="",
+    # common_openid="", common_access_token="", guanjia_skey_version=0
+
+class QQLogin:
+    login_type_auto_login = "账密自动登录"
+    login_type_qr_login = "扫码登录"
+    login_mode_normal / xinyue / qzone / guanjia / wegame /
+    club_vip / iwan / supercore / djc / jinggai   # + login_mode_to_description
+
+    def __init__(self, common_config, window_index=1): ...  # 兼容位置/关键字两种调用
+    def login(self, account, password, login_mode: str, name="") -> LoginResult: ...
+    def qr_login(self, login_mode: str, name="", account="") -> LoginResult: ...
+    def check_and_download_chrome_ahead(self): pass         # no-op，兼容 main_def.py:248
+```
+- 实证调用点：`djc_helper.py:290/297/2530` 用 `QQLogin(self.common_cfg, window_index=window_index)`，`:11860` 用 `QQLogin(self.common_cfg)`；`djc_helper.py:11845` 依赖 `LoginResult().auto_update_config` 做缓存反序列化，`guanjia_skey_version`（`qq_login.py:118`）也必须存在。
+- `LoginResult` 序列化/缓存（`.skey` 文件、`updateUinSkey`）语义一致。
+
+### 5.2 `by_hand` 取舍
+- PC 的 `djc_helper.py:244-249` 会把 `login_mode == "by_hand"` 分派到 `update_skey_by_hand`（`:251-286`，含 F12 提示、`os.popen("start ...")`、`input()`、`pause_and_exit(-1)`），手机不可用；PC 配置工具已注释「手动登录」选项（`config_ui.py:2315`）。
+- **v1 明确不支持 `by_hand`**：手机配置界面只提供 `qr_login` / `auto_login`；读到旧配置中的 `by_hand` 时自动迁移为 `qr_login`；同时在 `bootstrap.py` 对 `DjcHelper.update_skey_by_hand` 做保护性 monkeypatch（改为移动端流程或友好报错），防止误触发桌面逻辑。
+
+### 5.3 全自动登录流程（顶层页面，无 iframe）与降级策略
+1. **基础登录**：顶层加载 `xui.ptlogin2.qq.com/cgi-bin/xlogin?...`（复用 PC 已实测的 `appid/daid` 映射）：
+   - `auto_login`：按移动端实际登录页 DOM 自动填账密提交（PC 的 `#switcher_plogin/#u/#p/#login_button` 不直接假设存在，P0 实测移动 UA 下的选择器）；
+   - `qr_login`：显示二维码，支持长按识别/手机 QQ 授权；
+   - `style=39/35/42` 手机 QQ 一键授权作为单账号快捷入口。
+   - v1 单账号，登录前清理 WebView CookieManager 防串号。
+2. **各模式登录态补齐**：按 `login_mode` 对应的目标域名顶层依次打开，让 SSO 下发 Cookie，由 `CookieManager` 全量读取并映射到 `LoginResult` 字段。
+   - **P0 产出实测参数表**：10 种模式逐一验证「顶层 URL/OAuth 参数 → 目标域名 → Cookie 名 → `LoginResult` 字段」。已知只有 `normal`/`qzone`/`club_vip`/`wegame` 调用过 `get_login_url`，其余 6 种（`xinyue`/`guanjia`/`iwan`/`supercore`/`jinggai`/`djc`）需从活动页/OAuth 流程反推（如 `guanjia` 的 `graph.qq.com/oauth2.0/authorize` 与 `uInfo101478239` cookie、`iwan` 的 `vqq_openid`/`vqq_access_token`）。
+   - **降级策略（防止 P2 才发现做不完）**：P0 验证不通过的模式，降级为「WebView 展示活动页，由用户手动完成登录/授权，适配层只负责等待并采集 Cookie」或「该模式要求用户切到 `qr_login`」，不承诺全模式无人值守；**P1 MVP 只验收 `normal + qr_login`（或 `auto_login`）闭环**，其余模式放 P2 逐项推进。
+3. **拉起 QQ App 与回跳（P0 验证）**：`style=39/35/42` 依赖外部 App 跳转，需实现 `shouldOverrideUrlLoading` 拦截自定义 scheme、Android 11+ `<queries>` 声明 QQ 包名、iOS `LSApplicationQueriesSchemes` / Universal Link，以及授权完成后回到 App 的 WebView 状态恢复。`IMobileBrowser` 需补 `open_external_app` / `on_resume` 定义。
+4. **有效期缓存**：沿用 `.skey` 本地缓存与 `updateUinSkey`，有效期内不重复登录。
+
+### 5.4 `IMobileBrowser`（不模拟 Selenium）
+`open(url, user_agent)`、`eval_js(script)`、`get_cookies(url)`（含 HttpOnly）、`get_cookie(name)`、`clear_cookies()`、`current_url`、`wait_for_url/predicate`、`open_external_app`、`on_resume`。
+- Android `CookieManager.getCookies` 常只返回 `name`/`value`，`domain`/`path` 由适配层补默认值；`get_cookie(name)` 每次实时查，不缓存旧快照。
+- **不需要** `switch_to`、`set_window_size`、`get_property`、`is_enabled` 等 Selenium 兼容接口。
+
+### 5.5 `bootstrap.py` 注入顺序（时机关键）
+```python
+install_module_stubs()                    # psutil / leancloud / pywin32 / selenium.common.exceptions
+os.chdir(user_data_dir)                   # const.py 相对路径落在沙盒
+import util; patch_util_platform_funcs()  # 所有 from util import ... 绑定新函数
+import usage_count; patch_usage_count()   # server.py:5 绑定 increase_counter
+install_db_locks()                        # §6 三类补丁正式步骤，不可漏装
+import mobile_adapter.qq_login            # 必须在 stub/chdir/patch 之后才导入
+sys.modules["qq_login"] = mobile_adapter.qq_login
+import djc_helper; patch_by_hand(djc_helper)   # 保护性覆写 update_skey_by_hand
+import config, main_def, activity_switches
+```
+> `mobile_adapter/qq_login.py` 不能在 `bootstrap.py` 顶部 import，且其自身模块顶层不 import 业务模块，避免提前拉起 `config`/`util`。
+> `install_db_locks()` 明确 patch 清单与顺序：`DBInterface.load/save/update` 与 `util.with_cache` 可在 patch `util` 时安装；`urls.py` 的 `download_act_desc_js`/`download_ide_act_desc_json` 需先 `import urls` 再 patch（当前 `urls` 不依赖 `qq_login`，可安全前置，也可延迟到 `urls` import 后）。`with_cache` 补丁在锁内重读合并本次 key 时，必须保留异常时的旧缓存保底值与 `CacheInfo._update_at` 语义。
+
+## 6. 并发、缓存与文件写入安全
+
+- **v1**：单账号串行执行，天然无并发竞争；三类补丁仍先实现，为 P2 多账号打底。
+- **P2 多账号并发**：`ThreadPoolExecutor(max_workers=max(1, min(4, len(accounts))))`，账号过滤用 `account_config.is_enabled()`（含 `in_safe_mode`/`disable_in_run_env_list`）+ `account_info.has_login()`，并遵循 `run_first_account_only`；登录/WebView/弹窗 marshal 到 Flutter 主线程串行。
+- **三类写路径由 `db_lock.py` 正式安装**（`bootstrap.py` 中 `install_db_locks()`）：
+  1. `DBInterface.load/save/update`：全局 `RLock` 包住读-改-写临界区，写盘「临时文件 → `os.replace`」。经核查 `djc_helper.py:5337/5347` 的 update 回调为纯内存赋值、无网络调用。
+  2. `util.with_cache`（`util.py:1359-1413`，被 `djc_helper.py:1218/2425/3225/11839`、`urls.py:652/708`、`main_def.py:1866` 使用）：缓存 miss 时在锁外做 `cache_miss_func()` 网络请求，完成后**在锁内重新 `load` 并合并本次 key** 再原子 `save`；保留 `CacheInfo._update_at` 语义与「异常时保底用旧缓存值」逻辑，不能整体给 `with_cache` 加全局锁（会把网络串行化）。
+  3. `urls.py:663-684` / `:719-736` 的 `download_act_desc_js` / `download_ide_act_desc_json` 直接 `open(..., "w")`：改为临时文件 + `os.replace`；失败返回空字符串时**不清空已有缓存**。
+
+## 7. 配置界面、dart-bridge 双向调用与保存
+
+- **dart-bridge 双向调用（P0 必验）**：
+  - Python→Dart（同步请求-响应）：`config.get`、`config.save`、`config.switches`、`browser.open`、`browser.eval`、`browser.cookies`、`browser.clear`、`ui.alert`、`ui.confirm`、`runtime.log`、`runtime.print`。
+  - Dart→Python：`runtime.start()`（**无参**）、`runtime.status()`。落地机制：Python `main.py` 启动后先通过 bridge 向 Dart 报 `ready`，随后阻塞在命令队列/回调上等待 Dart 调用；P0 核对当前 `dart_bridge` 版本的双向调用 API，若仅支持 Python→Dart，则退化为 Python 侧短轮询 Dart 命令队列。必须验证「Flutter 点运行 → Python 收到命令并启动」闭环，且期间 Python 调 Dart（`browser.*`/`config.*`/`ui.*`）不死锁。
+  - **运行入口配置一致性**：`runtime.start()` 无参，Python 运行时重新读取已保存的 `config.toml`（唯一权威来源）；点击运行前 Flutter 强制/自动保存配置并提示，避免表单未保存导致「界面账号」与「运行配置」不一致。v1 配置界面限制/提示只保留一个有效账号，避免多账号被静默忽略。
+  - **删除 `runtime.cancel()`**：v1 不实现中途取消，避免空承诺。
+  - **日志输出体验**：PC 代码大量 `print` / `count_down`（`util.py:1422`，带 `\r` 刷新），Flutter 侧对 `runtime.print` 做按行缓冲与节流刷新，并对单次运行日志使用本地环形缓冲，避免高频消息与长时间运行内存膨胀。
+- **结构同构**：顶层 Tab 顺序复刻 PC：`付费相关`、`其他功能`、`公共配置`、动态 `账号 Tab`；折叠分组与中文标签按 `config_ui.py` 复刻，手机端映射为「Tab 栏 + 折叠卡片 + 底部常驻操作条」。
+- **P1 配置界面范围边界**：优先「账号表单（添加/编辑/删除）、登录模式（仅 `qr_login`/`auto_login`）、活跃开关表（共享）、公共配置核心项、保存与运行」主链路；付费页、旧版配置继承、备份查看、复杂列表编辑器简化或延后。
+- **保存语义**：
+  - Flutter 传字段路径 → 新值 JSON（按 TOML schema 明确 bool/int/float/str/list 类型），Python 基于**当前 config.toml 原始 raw dict** 深合并；数组字段采用**整数组替换**以表达删除项。
+  - **最终写盘内容是深合并后的 raw dict 由 `toml.dump` 序列化**，不是 `to_raw_type(Config)`，避免 `Config().auto_update_config` 改写 `common.account_count` 等派生字段污染配置。
+  - 校验使用独立的 `Config()` 副本并置 `g_exit_on_check_error = False`，避免 `config.py:1523-1527` 的 `pause_and_exit(-1)` 杀掉 App；不动全局 `g_config`。
+  - 临时文件 + `os.replace` 原子写；**运行期间禁止配置保存**（或运行开始时对配置做内存快照）。
+
+- **敏感数据与系统备份**（对应「账号密码、Cookie、skey 不出设备」承诺）：
+  - Android：`android:allowBackup="false"`（API 31+ 同时配 `dataExtractionRules` / `fullBackupContent`），防止 `config.toml`、WebView Cookie、`.db_v2`、`.cached` 被系统云备份。
+  - iOS：对沙盒内配置文件、`.cached`、`.db_v2` 设置 `isExcludedFromBackup = true`。
+  - 日志过滤：正式包屏蔽敏感信息输出——`network.py:118/171` 的 `logger.debug(f"{ctx} cookies = {actual_cookies}")` 等日志在移动端降级/过滤，日志落盘与转发 UI 前统一脱敏 cookie/skey/password；PC `qq_login.py:2085` 的 `print_cookie()` 已随模块替换不再进入运行时。
+
+## 8. 付费信息查询
+
+`main_def.py` 顶层无 GUI 调用，`get_user_buy_info` 整条链路（600s 缓存、服务器 `/query_buy_info`、失败后 alist 网盘兜底、DLC 额外时长）均为纯 Python。移动端在 stub/patch 完成后直接 `from main_def import get_user_buy_info`，**PC 零改动、无第二份实现**。`pool.py` 只 import 不 spawn 子进程。
+
+## 9. 打包与分发
+
+**从 `mobile_app/flutter` 目录执行**（Python 与 `flutter` 同级，故路径为 `../python`）：
+```bash
+export SERIOUS_PYTHON_VERSION=3.12   # 同一 shell 环境变量同时作用于 package 与 flutter build
+export SERIOUS_PYTHON_SITE_PACKAGES=$(pwd)/build/site-packages
+export SERIOUS_PYTHON_APP=$(pwd)/build/app
+dart run serious_python:main package ../python -p Android \
+  -r -r -r ../python/requirements_mobile.txt
+flutter build apk          # 自测
+flutter build appbundle    # 分发
+```
+- `-r -r -r <file>` 是 `serious_python` 官方要求的三次 `-r` 写法；默认 Python 版本已是 3.14，故显式 pin 3.12。
+- **Android 实际要求**：仅需 `minSdk 23+`；按 serious_python 现行官方文档，**不需要** `ndkVersion`、`packagingOptions`/`useLegacyPackaging`、`keepDebugSymbols`、`doNotStrip`、`android:extractNativeLibs`、`android.bundle.enableUncompressedNativeLibs`。
+- **iOS 阶段**：`ios/Podfile` 设 `platform :ios, '15.0'`，`SERIOUS_PYTHON_BUNDLE_ID` 在 P0/P3 按当前 serious_python 文档核对是否仍需同时传给 `package` 与 `flutter build`，补 WKWebView 的 CookieManager 实现，`flutter build ipa` + 签名侧载。
+- 产物由自架网盘 / QQ 群文件分发，应用内不做自动更新器。
+
+## 10. 分阶段实施与验收
+
+**P0 可行性验证（先验证再写业务；任一不通过则先降级范围，不得直接进入 P1/P2）**
+1. **dart_bridge 双向调用**：Python 报 ready 后能接收 Dart 的 `runtime.start`，Flutter 点运行有响应；验证真实速度与阻塞表现，以及期间 Python 调 Dart（`browser.*`/`config.*`/`ui.*`）不死锁；验证 Python 子线程/主线程调用约定。
+2. **登录契约与外跳**：`normal` 顶层登录 + HttpOnly Cookie 采集，验证 `shouldOverrideUrlLoading` 拉起手机 QQ 与回跳恢复、Android 11+ `<queries>` 与 iOS `LSApplicationQueriesSchemes`；10 种 `login_mode` 产出「顶层 URL/OAuth 参数 → 目标域名 → Cookie 名 → `LoginResult` 字段」实测表与不可达模式的降级结论；验证移动 UA 下的登录页 DOM 选择器。
+3. **依赖闭包与首启**：从 `config.example.toml` 清洗生成模板、补齐 stub/资源、闭包自检通过后，手机内完成 `import djc_helper → load_config → 跑 1 个免费活动`；验证 `multiprocessing` 可 import（只 import 不 spawn）；`pycryptodome` 无目标 ABI wheel 时，兼容 shim 必须覆盖 `data_struct.py` 的 AES-ECB 加解密与 `sign.py` 的 RSA PKCS1_v1_5 公钥加密，且 `cryptography` 目标 ABI wheel 可用。
+4. **三类写路径原子性**：`with_cache`、`urls.py` 直接写、DB 读改写均不产生半截文件或丢更新，并形成验证记录。
+
+**P0 结束必须产出**：① 10 模式登录参数/降级表；② dart_bridge 双向调用闭环证明；③ 手机内 `import djc_helper → load_config → 跑 1 个免费活动` 记录；④ 三类写路径原子性验证结果。若 ① 或 ② 不通过，应先降级范围（例如只保证 `normal/qr_login` 或改为活动页人工交互模式），不直接进入 P1/P2。
+
+| 阶段 | 目标 | 验收标准 |
+|---|---|---|
+| P1 Android MVP | 单账号 `normal + qr_login`（或 `auto_login`）闭环；配置界面主链路 + 共享开关表；跑通免费活动一轮 | 手机本地完成添加账号 → 登录 → 配置 → 运行 → 日志，无桌面依赖报错 |
+| P2 多账号与全模式 | 多账号并发、登录串行、DB 锁压测；按实测表补全其余 `login_mode`；`get_user_buy_info` 兜底 | 与 PC 端跑同一账号结果一致（奖励/日志/DB 状态） |
+| P3 iOS 适配 | WKWebView CookieManager、只读代码目录/可写数据目录分离、签名侧载 | 同账号在 iOS 上跑通 P2 全部用例 |
+
+## 11. 风险与待验证项
+
+1. **10 种登录态的顶层 URL/域名/Cookie 映射需真机实测**：P0 产出实测表与降级结论；未通过的模式不得承诺全自动，P1 只验收 `normal` 闭环。
+2. **dart_bridge 双向调用**：当前版本是否原生支持 Dart→Python 需 P0 核实，否则用命令队列轮询兜底。
+3. **移动 UA 下登录页 DOM 与验证码**：PC 选择器不可直接沿用；滑块验证码在 PC 版也已提示人工处理，手机端仍可能需要偶发手动介入。
+4. **WebView Cookie 串号与外部 App 回跳**：进程级 CookieManager 持久，登录前清理、实时读取；`mqq://` 拉起与回跳状态恢复需真机验证；v1 单账号风险低，P2 多账号需重点验证。
+5. **移动端原生 wheel**：`pycryptodome`、`multiprocessing` import 需真机验证；`selenium` 已从依赖移除改为 stub；必要时用 `Crypto.Cipher` 兼容 shim。
+6. **缓存/文件并发**：v1 单账号压力小，P2 多账号并发前必须完成 §6 三类写路径的锁与原子替换并压测。
+7. **用户切后台导致运行中断**：v1 明确接受；后续再评估 Android 前台服务/WorkManager 与 iOS BGTaskScheduler（iOS 无法长时后台）。
+
+## 12. P0 实现记录（落地偏差与验证结果）
+
+- **桥接实现**：serious_python 官方 README 明确建议 Dart 与 Python 通过 REST/socket 等通信、不直接互调函数，且未公开 dart_bridge 双向 API。实际实现为**双向本地 HTTP JSON-RPC（127.0.0.1 loopback）**：Dart 启动 HostServer 并通过环境变量 `DJC_BRIDGE_DART_URL` 传入；Python 启动命令 server 后调 `runtime.ready(port)` 回报，之后 Dart→Python 用 `callPython(method, params)`、Python→Dart 用 `HostBridge.call(method, params)`。
+- **pycryptodome**：`3.18.0` 在移动源 `pypi.flet.dev` 无对应 wheel（可用 3.21.0/3.23.0/4.4.0），改为 `3.23.0`，AES-ECB 与 PKCS1_v1_5 接口不变。
+- **Android 构建链**：Flutter 3.50.4 模板默认 AGP 9.3.1 + Gradle 9.5.0，与 `flutter_inappwebview_android 1.1.3`（仍用 `proguard-android.txt`）不兼容；已固定 **Gradle 8.14.3 + AGP 8.9.2**（`android/gradle/wrapper/gradle-wrapper.properties`、`android/settings.gradle.kts`），并使用腾讯云 Gradle 镜像与阿里云 Maven 镜像。
+- **flutter_inappwebview 6.1.5 API**：URL 事件用 `onUpdateVisitedHistory`，UA 用 `setSettings(InAppWebViewSettings(userAgent: ...))`，错误用 `onReceivedError`。
+- **本地 P0 冒烟**（桌面 venv 模拟）：`bootstrap()` → 38 模块闭包 → `config/djc_helper/qq_login(mobile)/main_def/activity_switches` 均 import 成功；`LoginResult()` 默认值正确；`load_config` 读到清洗模板（0 账号）；开关表 `普通skey 12 / QQ空间pskey 2`；闭包自检通过。
+
+### 12.1 真机 P0 验证结果（Xiaomi 11 Ultra / Android 14 / arm64-v8a）
+
+- 工具链：Flutter 3.50.4 + Dart 3.14.4 + JDK 17 + Android SDK（platforms 35/36、build-tools 35/36、CMake 3.22.1）；Flutter 3.50 强制 Gradle ≥9.3.1，故固定 **Gradle 9.5.0 + AGP 9.3.1 + flutter_inappwebview 6.2.0-beta.3**（已修 `proguard-android-optimize.txt`）；`flutter config --jdk-dir` 固定 JDK 17。
+- 构建命令见 `build/build_android.sh`：`sync_core.py` → `serious_python:main package ../python -p Android --exclude ... -r -r -r ../python/requirements_mobile.txt` → `flutter build apk --debug`（`package` 与 `flutter build` 均需 `SERIOUS_PYTHON_VERSION/SITE_PACKAGES/APP` 环境变量）。
+- 真机踩坑修复：① serious_python 执行 `main.py` 时无 `__file__`，改用 Dart `SeriousPython.prepareApp()` 传入 `DJC_MOBILE_APP_DIR` + cwd 兜底定位 `_core`；② Dart `HttpClientRequest` 默认 chunked 导致 Python 侧空请求体，两端改为显式 `contentLength` + chunked 兼容解析；③ bootstrap 自动把 `_core/utils/reference_data` 复制到可写数据目录；④ 打包需 `--exclude` 掉 `.venv_mobile` / `_p0_test_data` / `__pycache__`；⑤ App 数据目录实为 `app_flutter/djc_helper_data`（path_provider `getApplicationDocumentsDirectory`），模板在 `app_flutter/config.mobile.template.toml`。
+- `p0_report.json` 实测（app 内自动自检，`app_flutter/p0_report.json`）：
+  - `config.get`：`accounts=0`；`config.switches`：`普通skey 12 / QQ空间pskey 2`；`config.save`：`ok=true`；
+  - `webview.cookies`：顶层打开 `xui.ptlogin2.qq.com/cgi-bin/xlogin?...style=39` 后 `CookieManager` 读出 `pt_login_sig`、`pt_clientip`、`pt_serverip`、`pt_local_token`、`uikey`、`__aegis_uid`（原生存储可读非 document.cookie 可见 Cookie）；
+  - `runtime.start`：正确经 Dart→Python 分发并返回「没有有效账号，请先在配置界面添加账号并登录」；
+  - `debug.djcProbe`：`DjcHelper` 实机构造成功，免费活动注册表返回 5 项（道聚城 / DNF地下城与勇士心悦特权专区 / 心悦app / dnf论坛签到 / 小酱油周礼包和生日礼包）。
+- 限制：MIUI 无 SIM 卡无法开启「USB 调试（安全设置）」，`adb shell input tap` 被拒，因此界面点击需人工在手机上操作（或后续用 in-app 自检/集成测试替代）。
+
+## 13. P1 真机联调记录（Xiaomi 15 Ultra / Android 17，2026-12-27）
+
+- **手机登录（style=35）**：提交绑定 `touchstart` → 调 `window.pt.submitEvent()`；`.click()` 无效。`_page_info` 增加 `cap`（滑块/选图 iframe）与 `ver`（短信/安全验证 iframe，`/web/verify/iframe`）检测；重提交仅在 `pwd:true && cap:false && ver:false` 且无提示时触发。`ui.hint` → Flutter 中上部红色警示卡片（`Align(0,-0.62)`，不遮挡验证码题目），`_hint` 非空时自动 `browser.show`；等待超时 300s。
+- **各模式**：`normal`(21000127/8, s_url dnf.qq.com)、`qzone`(15000103/5, act.qzone.qq.com) 实测可用；`djc` 需 QQ Connect OAuth：`client_id=1101958653`、`redirect_uri=https://daoju.qq.com/connect/qc_redirect.html`（daoju base.js `qcLoginAppid/qcLoginRedirectUri`），登录后页面自动跳 `qc_redirect.html?code=...`，在 WebView 内以 JSONP 调 `ams.game.qq.com/ams/userLoginSvr?a=qcCodeToOpenId&qc_code=...&appid=1101958653&redirect_uri=...` 换 `openid/access_token`。appid=101491592 的 token 会被 djcapp igw 判 -9908。
+- **实测**：小号六号（467473259，测试账号）普通登录/空间 p_skey/djc OAuth 均自动成功（偶尔需短信验证，由用户按提示操作）；`道聚城` 活动完整跑通（真实余额 8275 等）。`小酱油` 仍报 lumen `err_code 11001 lumen api params is invalid`，待查。
+- **一键登录（保留开关 `TRY_ONE_KEY=False`）**：参考一步助手——`wtloginmqq://...&schemacallback=<scheme>://` 可让 QQ 以自定义 scheme 回调 `ssl.ptlogin2.qq.com/jump?...`，在自家 WebView 加载完成登录；需 Manifest 注册 scheme 并实现 MainActivity.onNewIntent 转发。未带 schemacallback 的 `pt.doOneKey()` 会落到系统浏览器（无会话 Cookie 被拒）。
+- **构建**：`build/serious_app` 作 Python staging（与 Gradle `build/app` 分离）；`--exclude` 相对 python 目录；`SERIOUS_PYTHON_BUILD_DIST`/`SERIOUS_PYTHON_DART_BRIDGE_DIST` 指向 `~/.flet/cache` 避免 GitHub 下载；Gradle 需 Java 25（Android Studio JBR）。

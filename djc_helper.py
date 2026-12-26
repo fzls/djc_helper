@@ -676,7 +676,6 @@ class DjcHelper:
             ("DNF地下城与勇士心悦特权专区", self.xinyue_battle_ground),
             ("心悦app", self.xinyue_app_operations),
             ("dnf论坛签到", self.dnf_bbs),
-            ("小酱油周礼包和生日礼包", self.xiaojiangyou),
         ]
 
     def payed_activities(self) -> list[tuple[str, Callable]]:
@@ -698,6 +697,7 @@ class DjcHelper:
         # hack: 已经过期非常久且很久未再出的的活动相关信息已挪到 djc_helper_tomb.py ，需要时可前往查看
         # undone: 当这个列表下方过期很久的活动变得很多的时候，就再将部分挪到上面这个墓地中
         return [
+            ("小酱油周礼包和生日礼包", self.xiaojiangyou),
             ("WeGame活动", self.dnf_wegame),
             ("助手限定活动_2", self.dnf_helper_limit_act_2), # 土罐的幸运金币
             ("助手限定活动_3", self.dnf_helper_limit_act_3), # 米歇尔的审判

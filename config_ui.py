@@ -3063,7 +3063,6 @@ class FunctionSwitchesConfigUi(QWidget):
             ("DNF地下城与勇士心悦特权专区", "get_xinyue"),
             ("心悦app", "get_xinyue_app"),
             ("dnf论坛签到", "get_dnf_bbs_signin"),
-            ("小酱油周礼包和生日礼包", "get_xiaojiangyou"),
             # 收费活动
             ("dnf助手编年史（需配置助手userId和token和uniqueRoleId）", "get_dnf_helper_chronicle"),
             ("绑定手机活动", "get_dnf_bind_phone"),
@@ -3081,6 +3080,7 @@ class FunctionSwitchesConfigUi(QWidget):
     # 已过期的活动，方便快速加回去
     expired_act_category_to_act_desc_switch_list = {
         "普通skey": [
+            ("小酱油周礼包和生日礼包", "get_xiaojiangyou"),
             ("WeGame活动", "get_dnf_wegame"),
             ("助手限定活动_2", "get_dnf_helper_limit_act_2"),
             ("助手限定活动_3", "get_dnf_helper_limit_act_3"),

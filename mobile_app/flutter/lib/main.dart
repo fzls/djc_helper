@@ -23,13 +23,50 @@ class DjcHelperApp extends StatefulWidget {
 class _DjcHelperAppState extends State<DjcHelperApp> {
   final HostServer _host = HostServer();
   late final PythonRuntime _runtime = PythonRuntime(_host);
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final List<Map<String, String>> _pendingAlerts = [];
+  bool _showingAlert = false;
   bool _ready = false;
   String _initError = '';
 
   @override
   void initState() {
     super.initState();
+    _host.onAlert = _onAlert;
     _startRuntime();
+  }
+
+  Future<void> _onAlert(String title, String text) async {
+    _pendingAlerts.add({'title': title, 'text': text});
+    if (_showingAlert) return;
+    _showingAlert = true;
+    try {
+      while (_pendingAlerts.isNotEmpty) {
+        final item = _pendingAlerts.removeAt(0);
+        final navContext = _navigatorKey.currentContext;
+        if (navContext == null) continue;
+        await showDialog<void>(
+          context: navContext,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(item['title'] ?? '提示'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 420),
+              child: SingleChildScrollView(
+                child: SelectableText(item['text'] ?? ''),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('知道了'),
+              ),
+            ],
+          ),
+        );
+      }
+    } finally {
+      _showingAlert = false;
+    }
   }
 
   Future<void> _startRuntime() async {
@@ -54,6 +91,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'DNF蚊子腿小助手',
+      navigatorKey: _navigatorKey,
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
       home: _InheritedHost(
         host: _host,

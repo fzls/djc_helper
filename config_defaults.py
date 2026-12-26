@@ -307,7 +307,8 @@ def fill_default_xinyue_app_operations(cfg: AccountConfig):
     for name, encrypted_raw_http_body in default_operations:
         operation = XinYueAppOperationConfig()
         operation.name = name
-        operation.encrypted_raw_http_body = encrypted_raw_http_body
+        # 空字符串会让下次 ConfigInterface 反序列化时在 hxd_hex_str_to_hex_list 里 eval("[0x]") 报语法错误，统一用空数组表示未配置
+        operation.encrypted_raw_http_body = [] if encrypted_raw_http_body == "" else encrypted_raw_http_body
 
         if operation.name in all_operations:
             continue

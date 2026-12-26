@@ -5253,7 +5253,7 @@ class DjcHelper:
             "井盖杯决斗场挑战赛组队三人可以领取更多奖励，请自行完成组队",
             "26.11 井盖杯挑战赛组队",
             open_url=get_act_url("DNF井盖杯决斗场"),
-            show_once_daily=True,
+            show_once=True,
         )
 
 

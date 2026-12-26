@@ -54,7 +54,6 @@ not_ams_activities = [
     newNotAmsActInfo("2023-12-21 00:00:00", not_know_end_time____, "DNF地下城与勇士心悦特权专区"),
     newNotAmsActInfo(not_know_start_time__, not_know_end_time____, "心悦app"),
     newNotAmsActInfo(not_know_start_time__, not_know_end_time____, "dnf论坛签到"),
-    newNotAmsActInfo(not_know_start_time__, not_know_end_time____, "小酱油周礼包和生日礼包"),
     #
     # 短期付费活动
     #
@@ -67,6 +66,7 @@ not_ams_activities = [
     #
     # 已过期活动
     #
+    newNotAmsActInfo(not_know_start_time__, not_know_end_time____, "小酱油周礼包和生日礼包"),
     newNotAmsActInfo("2026-11-27 00:00:00", "2026-12-23 23:59:59", "WeGame活动"),
     newNotAmsActInfo("2026-11-03 10:00:00", "2026-12-06 23:59:59", "助手限定活动_2"),
     newNotAmsActInfo("2026-10-19 00:00:00", "2026-11-08 23:59:59", "助手限定活动_3"),
@@ -127,7 +127,6 @@ act_name_to_url = {
     "DNF地下城与勇士心悦特权专区": "https://act.xinyue.qq.com/act/a20231103dnf/index.html",
     "心悦app": "https://xinyue.qq.com/beta/#/download",
     "dnf论坛签到": "https://dnf.gamebbs.qq.com/plugin.php?id=k_misign:sign",
-    "小酱油周礼包和生日礼包": "游戏内右下角点击 小酱油 图标",
     #
     # 短期付费活动
     #
@@ -140,6 +139,7 @@ act_name_to_url = {
     #
     # 已过期活动
     #
+    "小酱油周礼包和生日礼包": "游戏内右下角点击 小酱油 图标",
     "WeGame活动": "https://dnf.qq.com/cp/a20261102wegame/index.html",
     "助手限定活动_2": "https://dzhu.qq.com/fe/dnf/lucky-coin-nov/",
     "助手限定活动_3": "https://dzhu.qq.com/fe/dnf/activity_template/",

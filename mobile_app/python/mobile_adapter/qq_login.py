@@ -112,6 +112,16 @@ DJC_OAUTH_URL = (
     "&scope=get_user_info&state=STATE"
 )
 
+# 心悦真实 QQ Connect OAuth 参数（来自一步助手 QQHelper.LinkAuth_Xinyue / Oauth2_0Authorize_Xinyue）
+XINYUE_OAUTH_APPID = "101478665"
+XINYUE_OAUTH_REDIRECT_URI = "http://xinyue.qq.com/comm-htdocs/login/qc_redirect.html"
+XINYUE_OAUTH_URL = (
+    "https://graph.qq.com/oauth2.0/authorize?response_type=code"
+    f"&client_id={XINYUE_OAUTH_APPID}"
+    f"&redirect_uri={quote_plus(XINYUE_OAUTH_REDIRECT_URI)}"
+    "&scope=get_user_info&state=STATE"
+)
+
 
 def get_login_url_for_mode(login_mode: str, style: int = 39) -> str:
     appid, daid, s_url = LOGIN_URL_TABLE.get(login_mode, LOGIN_URL_TABLE["normal"])
@@ -422,6 +432,97 @@ class QQLogin:
             self._log(f"道聚城 code 换取结果解析异常: {e}")
         return lr
 
+    def _finish_xinyue_oauth(self, browser: MobileBrowser, lr: LoginResult) -> LoginResult:
+        """心悦 QQ Connect OAuth 收尾：等 qc_redirect 回调拿 code，再换 openid/access_token（appid=101478665）。"""
+        import re
+        import time as _t
+        from urllib.parse import parse_qs, urlparse
+
+        import requests
+
+        deadline = _t.time() + 90
+        last_action = 0.0
+        url = ""
+        while _t.time() < deadline:
+            url = str(browser.current_url or "")
+            if "code=" in url and "qc_redirect" in url:
+                break
+            if "xui.ptlogin2" not in url and "ptlogin2.qq.com" not in url and _t.time() - last_action >= 3:
+                res = self._click_authorize(browser)
+                self._log(f"心悦授权确认页处理: {res} | url={url[:120]}")
+                last_action = _t.time()
+            _t.sleep(1.0)
+
+        qs = parse_qs(urlparse(url).query)
+        code = (qs.get("code") or [""])[0]
+        if not code:
+            self._log(f"心悦 OAuth 未拿到 code，当前 url={url[:160]}")
+            return lr
+        self._log("心悦 OAuth 已拿到 code，开始换取 openid/access_token")
+        data: dict = {}
+        # 方式一：在 WebView 回调页内以 JSONP 调用（与一步助手 LinkAuth_Xinyue 一致）
+        try:
+            js = (
+                "(function(){var code=%s;window.__xyEx=null;window.xyQcCb=function(o){window.__xyEx=o;};"
+                "var s=document.createElement('script');"
+                "s.src='https://ams.game.qq.com/ams/userLoginSvr?a=qcCodeToOpenId&qc_code='+encodeURIComponent(code)"
+                "+'&appid=%s&redirect_uri='+encodeURIComponent(%s)+'&callback=xyQcCb&_='+Date.now();"
+                "document.body.appendChild(s);return 'jsonp_started';})()"
+                % (json.dumps(code), XINYUE_OAUTH_APPID, json.dumps(XINYUE_OAUTH_REDIRECT_URI))
+            )
+            self._log(f"心悦 JSONP 发起: {browser.eval_js(js)}")
+            deadline2 = _t.time() + 12
+            while _t.time() < deadline2:
+                res = browser.eval_js("window.__xyEx ? JSON.stringify(window.__xyEx) : ''")
+                if res:
+                    data = json.loads(str(res))
+                    break
+                _t.sleep(0.5)
+            if not data:
+                self._log("心悦 JSONP 换取超时，改用 requests 兜底")
+        except Exception as e:  # noqa: BLE001
+            self._log(f"心悦 JSONP 换取异常: {e}")
+
+        if not data:
+            # 方式二：requests 兜底（Referer 需为心悦域名）
+            try:
+                r = requests.get(
+                    "https://ams.game.qq.com/ams/userLoginSvr",
+                    params={
+                        "a": "qcCodeToOpenId",
+                        "qc_code": code,
+                        "appid": XINYUE_OAUTH_APPID,
+                        "redirect_uri": XINYUE_OAUTH_REDIRECT_URI,
+                    },
+                    headers={"Referer": "https://xinyue.qq.com/"},
+                    timeout=15,
+                )
+                m = re.search(r"\{.*\}", r.text or "", re.S)
+                if m:
+                    data = json.loads(m.group(0))
+            except Exception as e:  # noqa: BLE001
+                self._log(f"心悦 requests 换取异常: {e}")
+
+        try:
+            self._log(f"心悦 code 换取结果: iRet={data.get('iRet')} keys={list(data.keys())}")
+            openid = str(data.get("openid") or data.get("openId") or "")
+            token = str(data.get("access_token") or data.get("accessToken") or "")
+            if not openid:
+                inner = data.get("data") if isinstance(data.get("data"), dict) else {}
+                openid = str(inner.get("openid") or inner.get("openId") or "")
+                token = token or str(inner.get("access_token") or inner.get("accessToken") or "")
+            if openid and token:
+                # 心悦活动校验与 BGW 接口读取 lr.openid + lr.xinyue_access_token
+                lr.openid = openid
+                lr.xinyue_openid = openid
+                lr.xinyue_access_token = token
+                self._log(f"心悦 OAuth 成功: openid_len={len(openid)} token_len={len(token)}")
+            else:
+                self._log(f"心悦 code 换取未包含 openid/token: {str(data)[:160]}")
+        except Exception as e:  # noqa: BLE001
+            self._log(f"心悦 code 换取结果解析异常: {e}")
+        return lr
+
     def _collect_mode_cookies(self, browser: MobileBrowser, login_mode: str, lr: LoginResult) -> None:
         # 先访问该模式的默认落地页，拿基础 p_skey
         _, _, s_url = LOGIN_URL_TABLE.get(login_mode, LOGIN_URL_TABLE["normal"])
@@ -455,6 +556,8 @@ class QQLogin:
     def _do_login_locked(self, login_mode: str, auto: bool) -> LoginResult:
         if login_mode == self.login_mode_djc:
             login_url = DJC_OAUTH_URL
+        elif login_mode == self.login_mode_xinyue:
+            login_url = XINYUE_OAUTH_URL
         else:
             login_url = get_login_url_for_mode(login_mode, style=self.LOGIN_STYLE)
         browser = MobileBrowser()
@@ -546,6 +649,8 @@ class QQLogin:
             self._log(f"获取到 uin/skey（uin 尾号 {lr.uin[-4:]}）")
             if login_mode == self.login_mode_djc:
                 return self._finish_djc_oauth(browser, lr)
+            if login_mode == self.login_mode_xinyue:
+                return self._finish_xinyue_oauth(browser, lr)
             time.sleep(2.0)  # 等待跳转 s_url 落地并写入 p_skey
             self._collect_mode_cookies(browser, login_mode, lr)
             return lr

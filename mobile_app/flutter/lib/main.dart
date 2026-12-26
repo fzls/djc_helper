@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'bridge/host_server.dart';
 import 'bridge/python_runtime.dart';
@@ -25,6 +26,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   late final PythonRuntime _runtime = PythonRuntime(_host);
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final List<Map<String, String>> _pendingAlerts = [];
+  static const MethodChannel _oneKeyChannel = MethodChannel('com.djchelper/onekey');
   bool _showingAlert = false;
   bool _ready = false;
   String _initError = '';
@@ -33,7 +35,51 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   void initState() {
     super.initState();
     _host.onAlert = _onAlert;
+    _initOneKeyChannel();
     _startRuntime();
+  }
+
+  Future<void> _initOneKeyChannel() async {
+    _oneKeyChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onOneKeyCallback') {
+        _handleOneKeyCallback(call.arguments as String? ?? '');
+      }
+      return null;
+    });
+    try {
+      final initial = await _oneKeyChannel.invokeMethod<String>('getInitialCallbackUrl');
+      if (initial != null && initial.isNotEmpty) {
+        _handleOneKeyCallback(initial);
+      }
+    } catch (_) {}
+  }
+
+  void _handleOneKeyCallback(String raw) {
+    if (raw.isEmpty) return;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return;
+    String targetUrl;
+    if (uri.scheme == 'djcmobile') {
+      final index = raw.indexOf('://');
+      final rest = index >= 0 ? raw.substring(index + 3) : '';
+      if (rest.startsWith('http://') || rest.startsWith('https://')) {
+        targetUrl = rest;
+      } else {
+        targetUrl = 'https://$rest';
+      }
+    } else if (uri.scheme == 'http' || uri.scheme == 'https') {
+      targetUrl = raw;
+    } else {
+      return;
+    }
+    _host.addLog('INFO', '收到一键登录回调: $targetUrl');
+    _host.webviewVisible.value = true;
+    final opener = _host.onOpenUrl;
+    if (opener != null) {
+      opener(targetUrl, '').catchError((Object e) {
+        _host.addLog('WARN', '载入一键登录回调失败: $e');
+      });
+    }
   }
 
   Future<void> _onAlert(String title, String text) async {

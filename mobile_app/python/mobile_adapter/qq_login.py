@@ -73,7 +73,10 @@ LOGIN_MODE_KEYS = [
     "jinggai",
 ]
 
-# 已在 PC 实测的 appid/daid/s_url 映射（来自 qq_login.py:_login）
+# 手机端不支持的登录模式（wegame/guanjia）：开关禁用/跳过，不再尝试登录
+UNSUPPORTED_LOGIN_MODES = {"wegame", "guanjia"}
+
+# 与 PC qq_login.py 一致的 appid/daid/s_url 映射（来自 qq_login.py:_login）
 LOGIN_URL_TABLE = {
     "normal": (21000127, 8, "https://dnf.qq.com/"),
     "qzone": (15000103, 5, "https://act.qzone.qq.com/"),
@@ -82,27 +85,35 @@ LOGIN_URL_TABLE = {
     "xinyue": (21000127, 8, "https://xinyue.qq.com/"),
     "guanjia": (716027609, 383, "https://guanjia.qq.com/"),
     "iwan": (21000127, 8, "https://iwan.qq.com/g/gift"),
-    "supercore": (21000127, 8, "https://act.supercore.qq.com/"),
+    "supercore": (
+        21000127,
+        8,
+        "https://act.supercore.qq.com/supercore/act/ac2cb66d798da4d71bd33c7a2ec1a7efb/index.html",
+    ),
     "djc": (21000127, 8, "https://djc.qq.com/"),
-    "jinggai": (21000127, 8, "https://dnf.qq.com/"),
+    "jinggai": (21000127, 8, "https://dnf.qq.com/cp/a20260108covers2/index.html"),
 }
 
-# 各模式需要补齐的目标域名与 Cookie 名（P0 真机实测后校准）
-MODE_COOKIE_TARGETS: dict[str, list[tuple[str, list[str], list[str]]]] = {
-    "normal": [("https://apps.game.qq.com/", ["p_skey"], ["apps_p_skey"])],
-    "qzone": [("https://act.qzone.qq.com/", ["p_skey"], ["p_skey"])],
-    "club_vip": [("https://club.vip.qq.com/", ["openid", "access_token"], ["openid", "access_token"])],
-    "wegame": [("https://www.wegame.com.cn/", ["openid", "access_token"], ["openid", "access_token"])],
-    "xinyue": [("https://xinyue.qq.com/", ["openid", "access_token"], ["xinyue_openid", "xinyue_access_token"])],
-    "guanjia": [("https://guanjia.qq.com/", ["uInfo101478239"], ["qc_openid", "qc_k"])],
-    "iwan": [("https://iwan.qq.com/g/gift", ["vqq_openid", "vqq_access_token"], ["iwan_openid", "iwan_access_token"])],
-    "supercore": [("https://act.supercore.qq.com/", ["openid", "access_token"], ["common_openid", "common_access_token"])],
-    "djc": [("https://djc.qq.com/", ["openid", "access_token"], ["openid", "access_token"])],
-    "jinggai": [("https://act.dnf.qq.com/", ["openid", "access_token"], ["openid", "access_token"])],
+# 各模式需访问的目标域名及 Cookie -> LoginResult 字段映射
+MODE_COOKIE_TARGETS: dict[str, list[tuple[str, list[tuple[str, str]]]]] = {
+    "normal": [
+        ("https://apps.game.qq.com/", [("p_skey", "apps_p_skey")]),
+    ],
+    "qzone": [],
+    "club_vip": [],
+    "iwan": [
+        (
+            "https://iwan.qq.com/g/gift",
+            [("vqq_openid", "iwan_openid"), ("vqq_access_token", "iwan_access_token")],
+        ),
+    ],
+    "supercore": [
+        ("https://act.supercore.qq.com/", [("openid", "common_openid"), ("access_token", "common_access_token")]),
+    ],
+    "jinggai": [],
 }
 
-
-# 道聚城真实 QQ Connect OAuth 参数（来自 daoju/base.js 的 qcLoginAppid/qcLoginRedirectUri）
+# QQ Connect OAuth 登录模式（appid + redirect_uri + authorize url）
 DJC_OAUTH_APPID = "1101958653"
 DJC_OAUTH_REDIRECT_URI = "https://daoju.qq.com/connect/qc_redirect.html"
 DJC_OAUTH_URL = (
@@ -121,6 +132,32 @@ XINYUE_OAUTH_URL = (
     f"&redirect_uri={quote_plus(XINYUE_OAUTH_REDIRECT_URI)}"
     "&scope=get_user_info&state=STATE"
 )
+
+# 井盖杯挑战赛页面使用 QQ Connect OAuth（appid=101491592，来自活动页 main JS 的 Milo.loginByQQConnect）
+JINGGAI_OAUTH_APPID = "101491592"
+JINGGAI_OAUTH_REDIRECT_URI = "https://milo.qq.com/comm-htdocs/login/qc_redirect.html"
+JINGGAI_OAUTH_URL = (
+    "https://graph.qq.com/oauth2.0/authorize?response_type=code"
+    f"&client_id={JINGGAI_OAUTH_APPID}"
+    f"&redirect_uri={quote_plus(JINGGAI_OAUTH_REDIRECT_URI)}"
+    "&scope=get_user_info&state=STATE"
+)
+
+OAUTH_LOGIN_CONFIGS = {
+    "djc": {"appid": DJC_OAUTH_APPID, "redirect_uri": DJC_OAUTH_REDIRECT_URI, "authorize_url": DJC_OAUTH_URL},
+    "xinyue": {
+        "appid": XINYUE_OAUTH_APPID,
+        "redirect_uri": XINYUE_OAUTH_REDIRECT_URI,
+        "authorize_url": XINYUE_OAUTH_URL,
+    },
+    "jinggai": {
+        "appid": JINGGAI_OAUTH_APPID,
+        "redirect_uri": JINGGAI_OAUTH_REDIRECT_URI,
+        "authorize_url": JINGGAI_OAUTH_URL,
+    },
+}
+
+ONE_KEY_CALLBACK_SCHEME = "djcmobile://"
 
 
 def get_login_url_for_mode(login_mode: str, style: int = 39) -> str:
@@ -195,19 +232,86 @@ class QQLogin:
             return f"<页面状态读取失败: {e}>"
 
     def _try_one_key(self, browser: MobileBrowser) -> str:
-        """尝试手机 QQ 一键登录（页面上的「一键登录」按钮 → wtloginmqq:// 拉起 QQ 授权）。"""
-        script = """
+        """通过 wtloginmqq 拉起手机 QQ 一键授权；QQ 回调 djcmobile:// 后由 Flutter 载入 https 回调页完成登录。"""
+        import hashlib
+        from urllib.parse import quote
+
+        info_js = """
         (function() {
-          function vis(el) { return !!(el && (el.offsetWidth || el.offsetHeight || el.getClientRects().length)); }
-          var el = document.querySelector('#onekey');
-          if (!el || !vis(el) || !window.pt || typeof window.pt.doOneKey !== 'function') return 'unavailable';
-          try { window.pt.doOneKey(); return 'onekey_started'; } catch (e) { return 'error:' + e; }
+          try {
+            var pt = window.pt || {};
+            var sUrl = pt.s_url || "";
+            if (!sUrl) {
+              var m = /[?&]s_url=([^&]+)/.exec(location.href);
+              if (m) { try { sUrl = decodeURIComponent(m[1]); } catch (e) {} }
+            }
+            return JSON.stringify({
+              loginUrl: pt.loginUrl || "",
+              s_url: sUrl,
+              appid: window.ptui_appid || "",
+              daid: window.ptui_daid || "",
+              style: window.ptui_style || "",
+              thirdAid: window.ptui_pt_3rd_aid || "",
+              ua: navigator.userAgent || ""
+            });
+          } catch (e) { return "error:" + e; }
         })()
         """
         try:
-            return str(browser.eval_js(script))
+            raw = str(browser.eval_js(info_js) or "")
         except Exception as e:  # noqa: BLE001
             return f"error:{e}"
+        if not raw.startswith("{"):
+            return "unavailable:" + raw[:80]
+        try:
+            info = json.loads(raw)
+        except Exception:  # noqa: BLE001
+            return "unavailable:bad_json"
+
+        login_url = str(info.get("loginUrl") or "")
+        if not login_url:
+            try:
+                current_url = str(browser.current_url or "")
+            except Exception:
+                current_url = ""
+            if "ptlogin2.qq.com" in current_url:
+                login_url = "https://ssl.ptlogin2.qq.com/"
+        if not login_url:
+            return "unavailable:not_ptlogin_page"
+        if not login_url.endswith("/"):
+            login_url += "/"
+
+        s_url = str(info.get("s_url") or "")
+        if not s_url:
+            return "unavailable:no_s_url"
+        appid = str(info.get("appid") or "")
+        daid = str(info.get("daid") or "")
+        style = str(info.get("style") or self.LOGIN_STYLE)
+        third_aid = str(info.get("thirdAid") or "")
+        ua = str(info.get("ua") or "").lower()
+        pt_ua = hashlib.md5(ua.encode("utf-8")).hexdigest().upper()
+
+        p_url = f"{login_url}jump?u1={quote(s_url, safe='')}&pt_report=1"
+        if appid:
+            p_url += f"&pt_aid={appid}"
+        if daid:
+            p_url += f"&daid={daid}"
+        p_url += f"&style={style}&pt_ua={pt_ua}&pt_browser=Chrome"
+        if third_aid:
+            p_url += f"&pt_3rd_aid={third_aid}"
+
+        wtlogin_url = (
+            "wtloginmqq://ptlogin/qlogin?p="
+            + quote(p_url, safe="")
+            + "&schemacallback="
+            + quote(ONE_KEY_CALLBACK_SCHEME, safe="")
+        )
+        self._log(f"一键登录拉起手机 QQ: p={p_url[:180]}")
+        try:
+            browser.open_external_app(wtlogin_url)
+        except Exception as e:  # noqa: BLE001
+            return f"error:{e}"
+        return "onekey_started"
 
     def _try_fill_credentials(self, browser: MobileBrowser) -> str:
         """移动风格 ptlogin（style=35）账密自动填表：密码面板 #u/#p + div#go。"""
@@ -257,9 +361,9 @@ class QQLogin:
 
     LOGIN_STYLE = 35  # 移动端风格：二维码/快捷/密码同页（需手机 + 手机QQ）
     LOGIN_WAIT_SECONDS = 300
-    # 一键登录（wtloginmqq://）：QQ 授权后会把 jump URL 交给系统浏览器打开，依赖 WebView 会话 Cookie 会被拒；
-    # 且只能用手机 QQ 当前登录的账号，无法按配置选择。v1 默认关闭，仅保留实现备查。
-    TRY_ONE_KEY = False
+    # 一键登录（wtloginmqq:// + schemacallback=djcmobile://）：QQ 授权后由 MainActivity 回调 Flutter 载入 https 回调页；
+    # 失败或未安装手机 QQ 时自动回退账密登录。
+    TRY_ONE_KEY = True
 
     def _hint(self, text: str) -> None:
         """在登录页顶部展示/清除醒目提示（验证码、短信验证等需要用户操作时）。"""
@@ -523,41 +627,163 @@ class QQLogin:
             self._log(f"心悦 code 换取结果解析异常: {e}")
         return lr
 
+    def _finish_jinggai_oauth(self, browser: MobileBrowser, lr: LoginResult) -> LoginResult:
+        """井盖杯 QQ Connect OAuth 收尾：等 qc_redirect 回调拿 code，换 openid/access_token（appid=101491592）。"""
+        import re
+        import time as _t
+        from urllib.parse import parse_qs, urlparse
+
+        import requests
+
+        deadline = _t.time() + 90
+        last_action = 0.0
+        url = ""
+        while _t.time() < deadline:
+            url = str(browser.current_url or "")
+            if "code=" in url and ("qc_redirect" in url or "milo.qq.com" in url):
+                break
+            if (
+                "xui.ptlogin2" not in url
+                and "ptlogin2.qq.com" not in url
+                and "graph.qq.com" not in url
+                and _t.time() - last_action >= 3
+            ):
+                res = self._click_authorize(browser)
+                self._log(f"井盖杯授权确认页处理: {res} | url={url[:120]}")
+                last_action = _t.time()
+            _t.sleep(1.0)
+
+        qs = parse_qs(urlparse(url).query)
+        code = (qs.get("code") or [""])[0]
+        if not code:
+            self._log(f"井盖杯 OAuth 未拿到 code，当前 url={url[:160]}")
+            return lr
+        self._log("井盖杯 OAuth 已拿到 code，开始换取 openid/access_token")
+        data: dict = {}
+        try:
+            js = (
+                "(function(){var code=%s;window.__jgEx=null;window.jgQcCb=function(o){window.__jgEx=o;};"
+                "var s=document.createElement('script');"
+                "s.src='https://ams.game.qq.com/ams/userLoginSvr?a=qcCodeToOpenId&qc_code='+encodeURIComponent(code)"
+                "+'&appid=%s&redirect_uri='+encodeURIComponent(%s)+'&callback=jgQcCb&_='+Date.now();"
+                "document.body.appendChild(s);return 'jsonp_started';})()"
+                % (json.dumps(code), JINGGAI_OAUTH_APPID, json.dumps(JINGGAI_OAUTH_REDIRECT_URI))
+            )
+            self._log(f"井盖杯 JSONP 发起: {browser.eval_js(js)}")
+            deadline2 = _t.time() + 12
+            while _t.time() < deadline2:
+                res = browser.eval_js("window.__jgEx ? JSON.stringify(window.__jgEx) : ''")
+                if res:
+                    data = json.loads(str(res))
+                    break
+                _t.sleep(0.5)
+            if not data:
+                self._log("井盖杯 JSONP 换取超时，改用 requests 兜底")
+        except Exception as e:  # noqa: BLE001
+            self._log(f"井盖杯 JSONP 换取异常: {e}")
+
+        if not data:
+            try:
+                r = requests.get(
+                    "https://ams.game.qq.com/ams/userLoginSvr",
+                    params={
+                        "a": "qcCodeToOpenId",
+                        "qc_code": code,
+                        "appid": JINGGAI_OAUTH_APPID,
+                        "redirect_uri": JINGGAI_OAUTH_REDIRECT_URI,
+                    },
+                    headers={"Referer": "https://dnf.qq.com/"},
+                    timeout=15,
+                )
+                m = re.search(r"\{.*\}", r.text or "", re.S)
+                if m:
+                    data = json.loads(m.group(0))
+            except Exception as e:  # noqa: BLE001
+                self._log(f"井盖杯 requests 换取异常: {e}")
+
+        try:
+            self._log(f"井盖杯 code 换取结果: iRet={data.get('iRet')} keys={list(data.keys())}")
+            openid = str(data.get("openid") or data.get("openId") or "")
+            token = str(data.get("access_token") or data.get("accessToken") or "")
+            if not openid:
+                inner = data.get("data") if isinstance(data.get("data"), dict) else {}
+                openid = str(inner.get("openid") or inner.get("openId") or "")
+                token = token or str(inner.get("access_token") or inner.get("accessToken") or "")
+            if openid and token:
+                lr.common_openid = openid
+                lr.common_access_token = token
+                self._log(f"井盖杯 OAuth 成功: openid_len={len(openid)} token_len={len(token)}")
+            else:
+                self._log(f"井盖杯 code 换取未包含 openid/token: {str(data)[:160]}")
+        except Exception as e:  # noqa: BLE001
+            self._log(f"井盖杯 code 换取结果解析异常: {e}")
+        return lr
+
+    def _read_cookie_map(self, browser: MobileBrowser) -> dict:
+        try:
+            return {c["name"]: c["value"] for c in browser.get_cookies() if c.get("name")}
+        except Exception as e:  # noqa: BLE001
+            self._log(f"读取 Cookie 失败: {e}")
+            return {}
+
+    def _collect_cookies_once(self, browser: MobileBrowser, lr: LoginResult, mappings: list[tuple[str, str]]) -> bool:
+        cookies = self._read_cookie_map(browser)
+        all_filled = True
+        for cookie_name, field_name in mappings:
+            if getattr(lr, field_name, ""):
+                continue
+            val = cookies.get(cookie_name, "")
+            if val:
+                setattr(lr, field_name, val)
+            else:
+                all_filled = False
+        return all_filled
+
     def _collect_mode_cookies(self, browser: MobileBrowser, login_mode: str, lr: LoginResult) -> None:
-        # 先访问该模式的默认落地页，拿基础 p_skey
+        # 先访问该模式的默认落地页，拿该域名下的 p_skey / vuserid
         _, _, s_url = LOGIN_URL_TABLE.get(login_mode, LOGIN_URL_TABLE["normal"])
         try:
             browser.open(s_url, visible=False)
             time.sleep(1.5)
-            for c in browser.get_cookies():
-                if c["name"] == "p_skey" and c["value"]:
-                    if not lr.p_skey:
-                        lr.p_skey = c["value"]
-                        lr.apps_p_skey = c["value"]
+            deadline = time.time() + 6
+            mappings = [("p_skey", "p_skey"), ("vuserid", "vuserid")]
+            while time.time() < deadline:
+                if self._collect_cookies_once(browser, lr, mappings):
                     break
+                time.sleep(0.5)
         except Exception as e:  # noqa: BLE001
             self._log(f"访问 {s_url} 获取 p_skey 失败: {e}")
-        for url, cookie_names, field_names in MODE_COOKIE_TARGETS.get(login_mode, []):
+
+        for url, mappings in MODE_COOKIE_TARGETS.get(login_mode, []):
             try:
                 browser.open(url, visible=False)
-                time.sleep(1.5)
-                ck = {c["name"]: c["value"] for c in browser.get_cookies()}
-                for cookie_name, field_name in zip(cookie_names, field_names):
-                    val = ck.get(cookie_name, "")
-                    if val and not getattr(lr, field_name, ""):
-                        setattr(lr, field_name, val)
+                deadline = time.time() + 12
+                while time.time() < deadline:
+                    if self._collect_cookies_once(browser, lr, mappings):
+                        break
+                    time.sleep(0.5)
             except Exception as e:  # noqa: BLE001
                 self._log(f"补齐 {login_mode} 登录态 {url} 失败: {e}")
 
+        # 某些模式的 Cookie 可由其他域名 JS 写入，做一次兜底补齐
+        if login_mode == "normal" and not lr.apps_p_skey:
+            self._log("普通登录未取到 apps_p_skey，将使用 p_skey 兜底")
+            lr.apps_p_skey = lr.p_skey
+        if login_mode == "qzone" and not lr.apps_p_skey:
+            lr.apps_p_skey = lr.p_skey
+
     def _do_login(self, login_mode: str, auto: bool) -> LoginResult:
+        if login_mode in UNSUPPORTED_LOGIN_MODES:
+            desc = self.login_mode_to_description.get(login_mode, login_mode)
+            self._log(f"{self.name} 移动端不支持 {desc} 登录模式，已跳过")
+            return LoginResult()
         with _LOGIN_LOCK:
             return self._do_login_locked(login_mode, auto)
 
     def _do_login_locked(self, login_mode: str, auto: bool) -> LoginResult:
-        if login_mode == self.login_mode_djc:
-            login_url = DJC_OAUTH_URL
-        elif login_mode == self.login_mode_xinyue:
-            login_url = XINYUE_OAUTH_URL
+        oauth_cfg = OAUTH_LOGIN_CONFIGS.get(login_mode)
+        if oauth_cfg is not None:
+            login_url = oauth_cfg["authorize_url"]
         else:
             login_url = get_login_url_for_mode(login_mode, style=self.LOGIN_STYLE)
         browser = MobileBrowser()
@@ -570,14 +796,22 @@ class QQLogin:
             time.sleep(2.0)
             self._log(f"{self.name} 登录页已打开: {self._page_info(browser)}")
             if auto:
-                # 可选：优先尝试手机 QQ 一键登录（默认关闭，原因见 TRY_ONE_KEY 注释）；未完成再回退账密
-                one_key_status = self._try_one_key(browser) if self.TRY_ONE_KEY else "disabled"
-                self._log(f"一键登录尝试: {one_key_status}")
+                # 优先尝试手机 QQ 一键登录；页面尚未就绪/不可用时回退账密登录
+                one_key_status = "disabled"
+                if self.TRY_ONE_KEY:
+                    for attempt in range(1, 4):
+                        one_key_status = self._try_one_key(browser)
+                        self._log(f"一键登录尝试第{attempt}次: {one_key_status}")
+                        if one_key_status == "onekey_started" or one_key_status.startswith("error:"):
+                            break
+                        time.sleep(1.5)
+                else:
+                    self._log("一键登录尝试: disabled")
                 if one_key_status == "onekey_started":
                     self._hint("请在手机 QQ 中确认授权登录（完成后自动继续）")
-                    one_key_deadline = time.time() + 60
+                    one_key_deadline = time.time() + 90
                     while time.time() < one_key_deadline:
-                        ck = {c["name"]: c["value"] for c in browser.get_cookies()}
+                        ck = self._read_cookie_map(browser)
                         if ck.get("skey") and ck.get("uin"):
                             lr.uin = ck.get("uin", "")
                             lr.skey = ck["skey"]
@@ -652,6 +886,8 @@ class QQLogin:
                 return self._finish_djc_oauth(browser, lr)
             if login_mode == self.login_mode_xinyue:
                 return self._finish_xinyue_oauth(browser, lr)
+            if login_mode == self.login_mode_jinggai:
+                return self._finish_jinggai_oauth(browser, lr)
             time.sleep(2.0)  # 等待跳转 s_url 落地并写入 p_skey
             self._collect_mode_cookies(browser, login_mode, lr)
             return lr

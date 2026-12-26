@@ -36,3 +36,6 @@ upload_cookie.json
 **/*.exe
 **/*.7z
 **/.log.filename
+
+# mobile_app 构建产物
+mobile_app/

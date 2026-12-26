@@ -56,3 +56,16 @@ ark_lottery_special_version_customized.py
 pay_by_month.py
 add_new_buy_auto_updater_user.py
 card_secrets/
+
+# mobile_app 构建产物
+mobile_app/python/_core/
+mobile_app/python/_p0_test_data/
+mobile_app/python/.venv_mobile/
+mobile_app/flutter/.dart_tool/
+mobile_app/flutter/build/
+mobile_app/flutter/.flutter-plugins
+mobile_app/flutter/android/build/
+mobile_app/flutter/android/.gradle/
+mobile_app/flutter/android/.kotlin/
+
+mobile_app/_screenshots/

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from urllib.parse import quote_plus
 
@@ -14,6 +15,9 @@ from data_struct import ConfigInterface
 
 from .browser import MobileBrowser
 from .bridge import call
+
+# 多账号并发时共享同一块 WebView / CookieManager，登录流程必须全局串行
+_LOGIN_LOCK = threading.RLock()
 
 
 class LoginResult(ConfigInterface):
@@ -445,6 +449,10 @@ class QQLogin:
                 self._log(f"补齐 {login_mode} 登录态 {url} 失败: {e}")
 
     def _do_login(self, login_mode: str, auto: bool) -> LoginResult:
+        with _LOGIN_LOCK:
+            return self._do_login_locked(login_mode, auto)
+
+    def _do_login_locked(self, login_mode: str, auto: bool) -> LoginResult:
         if login_mode == self.login_mode_djc:
             login_url = DJC_OAUTH_URL
         else:

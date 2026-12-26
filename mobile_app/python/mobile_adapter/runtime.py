@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import toml
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from .bridge import call, get_bridge
 from .platform import _atomic_write_text
@@ -14,8 +15,8 @@ _STATE_LOCK = threading.Lock()
 
 
 def _is_runnable_account(a) -> bool:
-    """启用且已有登录态，或账密模式已填写账号密码（可触发自动登录）。"""
-    if not a.enable:
+    """启用（含安全模式/运行环境过滤）且已有登录态，或账密模式已填写账号密码（可触发自动登录）。"""
+    if not a.is_enabled():
         return False
     ai = a.account_info
     if ai.has_login():
@@ -81,33 +82,96 @@ def cmd_runtime_status(params: dict) -> dict:
         return dict(_STATE)
 
 
-def _pick_account(cfg, params: dict):
-    """按参数/默认规则选择账号：accountIndex（配置下标）> accountName > 第一个有效账号。"""
+def _select_accounts(cfg, params: dict) -> list:
+    """选择待运行账号：accountIndex / accountIndexes / accountName，否则全部启用账号。"""
+    accounts = cfg.account_configs
     if params.get("accountIndex") is not None:
         idx = int(params["accountIndex"])
-        if not (0 <= idx < len(cfg.account_configs)):
-            raise ValueError(f"账号下标 {idx} 越界（共 {len(cfg.account_configs)}）")
-        account = cfg.account_configs[idx]
+        if not (0 <= idx < len(accounts)):
+            raise ValueError(f"账号下标 {idx} 越界（共 {len(accounts)}）")
+        account = accounts[idx]
         if not _is_runnable_account(account):
             raise ValueError(f"账号 {account.name} 未启用或未配置可用的登录信息")
-        return account
+        return [account]
+    if params.get("accountIndexes") is not None:
+        selected = []
+        for raw_idx in params["accountIndexes"]:
+            idx = int(raw_idx)
+            if not (0 <= idx < len(accounts)):
+                raise ValueError(f"账号下标 {idx} 越界（共 {len(accounts)}）")
+            account = accounts[idx]
+            if _is_runnable_account(account):
+                selected.append(account)
+        if not selected:
+            raise ValueError("所选账号均不可运行")
+        return selected
     if params.get("accountName"):
-        for account in cfg.account_configs:
+        for account in accounts:
             if account.name == params["accountName"] and _is_runnable_account(account):
-                return account
+                return [account]
         raise ValueError(f"未找到可用账号: {params['accountName']}")
-    accounts = [a for a in cfg.account_configs if _is_runnable_account(a)]
-    if not accounts:
-        return None
-    # v1 单账号
-    if len(accounts) > 1:
-        call("runtime.log", {"level": "WARN", "text": "v1 仅支持单账号，将只运行第一个有效账号"}, timeout=10)
-    return accounts[0]
+    selected = [a for a in accounts if _is_runnable_account(a)]
+    if getattr(cfg.common, "run_first_account_only", False):
+        selected = selected[:1]
+    return selected
+
+
+def _ensure_login(account, common_cfg) -> tuple:
+    """确保账号有可用登录态：优先本地缓存 skey，否则按 login_mode 走一次移动端登录。"""
+    import djc_helper
+
+    if account.login_mode == account.login_mode_by_hand:
+        # v1 不支持 by_hand，自动迁移为 qr_login
+        account.login_mode = account.login_mode_qr_login
+    helper = djc_helper.DjcHelper(account, common_cfg, None)
+    if account.account_info.has_login():
+        return True, "使用本地缓存的登录态"
+    ai = account.account_info
+    if account.login_mode == account.login_mode_auto_login and not (ai.account and ai.password):
+        return False, "未登录且未配置账号密码"
+    call("runtime.log", {"level": "INFO", "text": f"[{account.name}] 尚未登录，开始移动端登录流程..."}, timeout=15)
+    try:
+        if account.login_mode == account.login_mode_qr_login:
+            helper.update_skey_qr_login()
+        else:
+            helper.update_skey_auto_login()
+    except Exception as e:
+        return False, f"登录异常: {e!r}"
+    if account.account_info.has_login():
+        return True, "登录成功"
+    return False, "登录未完成（可能需要人工完成验证码或超时）"
+
+
+def _run_one_account(account, common_cfg, buy_info) -> dict:
+    """单账号串行执行其全部活动（多账号之间由线程池并发）。"""
+    import copy
+
+    import djc_helper
+
+    # 每账号独立副本，避免并发修改共享的配置对象
+    acc = copy.deepcopy(account)
+    common = copy.deepcopy(common_cfg)
+    buy = copy.deepcopy(buy_info)
+    out = {"account": acc.name, "ok": True, "activities": []}
+
+    helper = djc_helper.DjcHelper(acc, common, buy)
+    acts = helper.get_activity_funcs_to_run(buy)
+    call("runtime.log", {"level": "INFO", "text": f"[{acc.name}] 待运行活动 {len(acts)} 个"}, timeout=30)
+    for act_name, act_func in acts:
+        call("runtime.log", {"level": "INFO", "text": f"[{acc.name}] 开始活动: {act_name}"}, timeout=30)
+        try:
+            djc_helper.run_act(acc, common, buy, act_name, act_func.__name__)
+            out["activities"].append({"act": act_name, "ok": True})
+        except Exception as e:
+            call("runtime.log", {"level": "ERROR", "text": f"[{acc.name}] 活动 {act_name} 失败: {e}"}, timeout=30)
+            out["activities"].append({"act": act_name, "ok": False, "error": str(e)})
+    out["ok"] = all(x["ok"] for x in out["activities"]) if out["activities"] else True
+    return out
 
 
 def _run_accounts(params: dict | None = None) -> dict:
     import config as config_mod
-    import djc_helper
+    import djc_helper  # noqa: F401
     from dao import BuyInfo
     from main_def import get_user_buy_info
     from util import uin2qq
@@ -115,39 +179,65 @@ def _run_accounts(params: dict | None = None) -> dict:
     params = params or {}
     config_mod.load_config(reset_before_load=True)
     cfg = config_mod.config()
-    account = _pick_account(cfg, params)
-    if account is None:
+    accounts = _select_accounts(cfg, params)
+    if not accounts:
         return {"ok": False, "message": "没有有效账号，请先在配置界面添加账号并登录"}
-    if account.login_mode == account.login_mode_by_hand:
-        account.login_mode = account.login_mode_qr_login
 
+    # 1) 确保各账号登录态（共享一块 WebView，登录锁内部串行）
+    ready_accounts = []
+    results = []
+    for account in accounts:
+        ok, msg = _ensure_login(account, cfg.common)
+        call("runtime.log", {"level": "INFO" if ok else "WARN", "text": f"[{account.name}] {msg}"}, timeout=15)
+        if ok:
+            ready_accounts.append(account)
+        else:
+            results.append({"account": account.name, "ok": False, "error": msg, "activities": []})
+    if not ready_accounts:
+        return {"ok": False, "message": "所有账号均未完成登录", "accounts": results}
+
+    # 2) 一次性查询付费信息（与 PC get_user_buy_info(cfg.get_qq_accounts()) 一致）
+    qq_accounts = []
+    for a in ready_accounts:
+        try:
+            qq = uin2qq(a.account_info.uin)
+            if qq:
+                qq_accounts.append(qq)
+        except Exception:
+            pass
     try:
-        buy_info = get_user_buy_info([uin2qq(account.account_info.uin)])
-    except Exception as e:  # noqa: BLE001
+        buy_info = get_user_buy_info(qq_accounts) if qq_accounts else BuyInfo()
+    except Exception as e:
         call("runtime.log", {"level": "WARN", "text": f"付费信息查询失败，按未付费继续: {e}"}, timeout=10)
         buy_info = BuyInfo()
 
-    helper = djc_helper.DjcHelper(account, cfg.common, buy_info)
-    if not account.account_info.has_login():
-        # 尚未登录（无本地 skey 缓存）：先走一次移动端登录，保存 uin/skey 后继续
-        call("runtime.log", {"level": "INFO", "text": f"账号 {account.name} 尚未登录，开始登录流程"}, timeout=10)
-        if account.login_mode == "qr_login":
-            helper.update_skey_qr_login()
-        else:
-            helper.update_skey_auto_login()
-        if not account.account_info.has_login():
-            return {"ok": False, "message": "登录未完成，请重试"}
-    acts = helper.get_activity_funcs_to_run(buy_info)
-    results = []
-    for act_name, act_func in acts:
-        call("runtime.log", {"level": "INFO", "text": f"开始活动: {act_name}"}, timeout=30)
-        try:
-            djc_helper.run_act(account, cfg.common, buy_info, act_name, act_func.__name__)
-            results.append({"act": act_name, "ok": True})
-        except Exception as e:  # noqa: BLE001
-            call("runtime.log", {"level": "ERROR", "text": f"活动 {act_name} 失败: {e}"}, timeout=30)
-            results.append({"act": act_name, "ok": False, "error": str(e)})
-    return {"ok": True, "account": account.name, "activities": results}
+    # 3) 多账号并发（同账号内活动串行）；parallel=false 可强制串行排查
+    parallel = params.get("parallel", True)
+    max_workers = int(params.get("maxWorkers") or min(4, len(ready_accounts)))
+    if len(ready_accounts) == 1 or not parallel or max_workers <= 1:
+        for a in ready_accounts:
+            try:
+                results.append(_run_one_account(a, cfg.common, buy_info))
+            except Exception as e:
+                results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="djc-acct") as pool:
+            futs = {pool.submit(_run_one_account, a, cfg.common, buy_info): a for a in ready_accounts}
+            for fut in as_completed(futs):
+                a = futs[fut]
+                try:
+                    results.append(fut.result())
+                except Exception as e:
+                    call("runtime.log", {"level": "ERROR", "text": f"[{a.name}] 运行异常: {e}"}, timeout=30)
+                    results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
+
+    ok_accounts = sum(1 for r in results if r.get("ok"))
+    return {
+        "ok": True,
+        "account_count": len(ready_accounts),
+        "ok_accounts": ok_accounts,
+        "accounts": results,
+    }
 
 
 def cmd_runtime_start(params: dict) -> dict:

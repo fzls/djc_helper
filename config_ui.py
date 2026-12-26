@@ -3070,7 +3070,6 @@ class FunctionSwitchesConfigUi(QWidget):
             ("回流引导秘籍", "get_dnf_recall_guide"),
             ("DNF落地页活动", "get_dnf_luodiye"),
             ("DNF井盖杯决斗场", "get_dnf_jinggai_pk"),
-            ("WeGame活动", "get_dnf_wegame"),
             ("登仙录预热", "get_dnf_dxl"),
         ],
         "QQ空间pskey": [
@@ -3082,6 +3081,7 @@ class FunctionSwitchesConfigUi(QWidget):
     # 已过期的活动，方便快速加回去
     expired_act_category_to_act_desc_switch_list = {
         "普通skey": [
+            ("WeGame活动", "get_dnf_wegame"),
             ("助手限定活动_2", "get_dnf_helper_limit_act_2"),
             ("助手限定活动_3", "get_dnf_helper_limit_act_3"),
             ("井盖杯强者之路", "get_dnf_jinggai_stronger"),

@@ -1,0 +1,228 @@
+# 这是示例配置文件，包含完整配置项，有需求可自行将对应配置项添加到config.toml配置文件中（具体修改办法请自行百度【toml语法】【如何使用文本编辑器】等。
+
+# 所有账号共用的配置
+[common]
+# 是否无视系统代理（VPN）
+bypass_proxy = true
+
+# 配置工具是否启用高DPI模式（4k屏幕建议启用该选项）
+config_ui_enable_high_dpi = false
+
+# 是否禁用cmd命令行的快速编辑模式，从而鼠标点选时不会暂停，避免误触而不知所措
+disable_cmd_quick_edit = true
+
+# 是否修改命令行缓存大小，以避免运行日志被截断
+enable_change_cmd_buffer = true
+# 最大化窗口
+enable_max_console = true
+# 最小化窗口
+enable_min_console = false
+
+# 是否启用多进程功能
+enable_multiprocessing = true
+# 是否启用超快速模式，若开启，则将并行运行所有账号的所有活动。仅在多进程功能启用或仅单个账号时生效。
+enable_super_fast_mode = true
+# 进程池大小
+#     0 = cpu核心数
+#    -1 = cpu核心数的1/2
+#    -2 = cpu核心数的1/4
+#    -3 = 普通模式：当前账号数； 超快速模式：4*cpu核心数
+# 正整数 = 进程数
+multiprocessing_pool_size = -1
+# 是否启用多进程登录功能，如果分不清哪个号在登录，请关闭该选项
+enable_multiprocessing_login = true
+
+# 是否强制使用打包附带的便携版chrome
+force_use_portable_chrome = false
+
+# 强制使用特定大版本的chrome，默认为0，表示使用小助手默认设定的版本。
+# 示例：如果想要强制使用89.0.4389.72版本的chrome，则填写其主版本号89即可，并确保对应版本的chromedriver、安装版chrome或便携版已存在于utils目录下
+force_use_chrome_major_version = 0
+
+# 自动登录模式是否不显示浏览器界面
+run_in_headless_mode = false
+
+# http(s)请求超时时间(秒)
+http_timeout = 10
+
+# 日志等级, 级别从低到高依次为 "debug", "info", "warning", "error", "critical"
+log_level = "info"
+# 日志目录最大允许大小（单位为MiB），当超出该大小时将进行清理
+self.max_logs_size = 1024
+# 日志目录保留大小（单位为MiB），每次清理时将按时间顺序清理日志，直至剩余日志大小不超过该值
+self.keep_logs_size = 512
+
+# 是否在程序启动时手动检查更新
+check_update_on_start = true
+# 是否在程序结束时手动检查更新
+check_update_on_end = false
+readme_page = "https://github.com/fzls/djc_helper/blob/master/README.MD"
+changelog_page = "https://github.com/fzls/djc_helper/blob/master/CHANGELOG.MD"
+
+# 是否启用自动更新功能
+auto_update_on_start = true
+
+# 是否仅允许单个运行实例
+allow_only_one_instance = true
+
+# 是否尝试自动绑定新活动
+try_auto_bind_new_activity = true
+# 是否强制与道聚城的绑定角色同步，也就是说当活动角色与道聚城绑定角色不一致时，将强制修改为道聚城绑定的角色。
+# 开启后可以实现在道聚城修改绑定角色后，所有其他自动绑定的活动也将同步修改为该角色
+force_sync_bind_with_djc = true
+
+# 是否禁用在检测到重复登录时清除全部账号登录状态的功能，若为True，则仅弹出一个提示，不做额外处理
+disable_clear_login_status_when_duplicate_login = false
+
+# 提前多少天提示付费过期
+notify_pay_expired_in_days = 7
+
+# 马杰洛新春版本赠送卡片目标QQ
+majieluo_send_card_target_qq = ""
+
+# 心悦集卡赠送卡片目标QQ
+xinyue_send_card_target_qq = ""
+
+# 抽卡汇总展示色彩
+ark_lottery_summary_show_color = ""
+
+# 是否在活动最后一天消耗所有卡牌来抽奖（若还有卡）
+cost_all_cards_and_do_lottery_on_last_day = false
+
+# 自动赠送卡片的目标QQ数组，这些QQ必须是配置的账号之一，若配置则会在程序结束时尝试从其他小号赠送卡片给这些账号，且这些账号不会赠送卡片给其他账号，若不配置则不启用。
+# 赠送策略为：如果该QQ仍有可兑换奖励，将赠送目标QQ最需要的卡片；否则将赠送目标QQ其他QQ最富余的卡片
+# 依次赠送给一到三个QQ的示例如下，更多赠送目标则类推
+#   想要其他账号赠送卡片给1个QQ 123456
+#   auto_send_card_target_qqs = ["123456"]
+#   想要其他账号赠送卡片给2个QQ 123456和654321
+#   auto_send_card_target_qqs = ["123456", "654321"]
+#   想要其他账号赠送卡片给3个QQ 123456和654321和111111
+#   auto_send_card_target_qqs = ["123456", "654321", "111111"]
+auto_send_card_target_qqs = []
+
+# 集卡赠送次数耗尽后，是否尝试通过索取的方式来赠送卡片
+enable_send_card_by_request = true
+
+# 赛利亚活动拜访目标QQ列表
+# 依次拜访给一到三个QQ的示例如下，更多拜访目标则类推
+#   想要其他账号拜访1个QQ 123456
+#   sailiyam_visit_target_qqs = ["123456"]
+#   想要其他账号拜访2个QQ 123456和654321
+#   sailiyam_visit_target_qqs = ["123456", "654321"]
+#   想要其他账号拜访3个QQ 123456和654321和111111
+#   sailiyam_visit_target_qqs = ["123456", "654321", "111111"]
+sailiyam_visit_target_qqs = []
+
+# 接受福签赠送的scode列表，点赠送后查看链接中的sCode参数可知
+# 示例
+# scode_list_accept_give = [
+#    "036e0fc2ee23ac386c88a5149ea7ab6b51b0baf4e6ac5454d0e7c034fe927201",
+#    "d09e992cb0457f5f6146c4706e57c9a20fb7f91ae5246de1450a2daceec7ad8a",
+#    "0ec3f3434dba70d69013edb57d3341c10fee13c57c20acc59c2b59cd7b5207f6",
+#]
+scode_list_accept_give = []
+# 接受福签索要的scode列表，点索要后查看链接中的sCode参数可知
+# 示例
+# scode_list_accept_ask = [
+#    "5c81df94e94b7c724ab80b257fb0e59451b0baf4e6ac5454d0e7c034fe927201",
+#    "27ac856540962fd01c0d5234d7a497c90fb7f91ae5246de1450a2daceec7ad8a",
+#    "6de178fb6a2d839275ce903b0bb62ac10fee13c57c20acc59c2b59cd7b5207f6",
+#]
+scode_list_accept_ask = []
+
+# 接受马杰洛赠送礼包inviteUin列表，点赠送后查看链接中的inviteUin参数可知
+# 示例
+# majieluo_invite_uin_list = [
+#    "a34354ec3f37f2d8accd5766f549c36b",
+#    "a34354ec3f37f2d8accd5766f549c36c",
+#    "a34354ec3f37f2d8accd5766f549c36d",
+#]
+majieluo_invite_uin_list = []
+
+# 马杰洛相关配置
+[common.majieluo]
+# 大号在配置中的账号序号
+dahao_index = ""
+# 小号序号列表，最多3个
+xiaohao_indexes = []
+# 小号QQ号列表，最多3个
+xiaohao_qq_list = []
+# SCode 1
+scode_1 = ""
+# SCode 2
+scode_2 = ""
+# SCode 3
+scode_3 = ""
+
+# 调整日志等级对应颜色，颜色表可以运行log.py获取
+[common.log_colors]
+# 调试
+DEBUG = "cyan"
+# 信息
+INFO = "green"
+# 警告
+WARNING = "yellow"
+# 错误
+ERROR = "fg_bold_red"
+# 致命错误
+CRITICAL = "fg_bold_red"
+
+# 登录的一些参数配置
+[common.login]
+# 重试次数
+max_retry_count = 6
+# 重试间隔时间（秒）
+retry_wait_time = 1200
+# 打开网页后等待时长
+open_url_wait_time = 3
+# 加载页面的超时时间，以登录按钮出现为完成标志
+load_page_timeout = 15
+# 点击登录按钮后的超时时间，加载登录iframe，以其显示出来为完成标志
+load_login_iframe_timeout = 8
+# 登录的超时时间，从登录界面显示为开始，以用户完成登录为结束标志
+login_timeout = 60
+# 等待登录完成的超时时间，以活动结束的按钮弹出来标志
+login_finished_timeout = 60
+# 等待点击头像登录完成的超时时间，以登录窗口消失为标志
+login_by_click_avatar_finished_timeout = 5
+# 自动处理滑动验证码
+auto_resolve_captcha = true
+# 每次尝试滑动验证码的偏移值，为相对值，填倍数，表示相当于该倍数的滑块宽度
+move_captcha_delta_width_rate_v2 = 0.2
+
+# 各种操作的通用重试配置
+[common.retry]
+# 每次兑换请求之间的间隔时间（秒），避免请求过快而报错，目前测试1s正好不会报错~
+request_wait_time = 2
+# 当提示【"msg": "系统繁忙，请稍候再试。", "ret": "-9905"】时的最大重试次数
+max_retry_count = 3
+# 上述情况下的重试间隔时间（秒）
+retry_wait_time = 5
+
+# 心悦相关配置
+[common.xinyue]
+# 固定队相关配置。用于本地两个号来组成一个固定队伍，完成心悦任务。
+[[common.fixed_teams]]
+# 是否启用该固定队
+enable = false
+# 固定队伍id，仅用于本地区分用
+id = "1"
+# 固定队成员，必须是两个，则必须都配置在本地的账号列表中了，否则将报错，不生效
+# 示例：小队成员为2个QQ 123456和654321
+#   members = ["123456", "654321"]
+members = ["小队第一个账号的QQ号", "小队第二个账号的QQ号"]
+
+# 第二个固定队，更多的固定队则以此类推
+[[common.fixed_teams]]
+# 是否启用该固定队
+enable = false
+# 固定队伍id，仅用于本地区分用
+id = "2"
+# 固定队成员，必须是两个，则必须都配置在本地的账号列表中了，否则将报错，不生效
+# 示例：小队成员为2个QQ 123456和654321
+#   members = ["123456", "654321"]
+members = ["小队第一个账号的QQ号", "小队第二个账号的QQ号"]
+
+# ---------------------------第1个账号相关配置开始-----------------------------
+
+# 移动端首启模板：请通过配置界面添加真实账号

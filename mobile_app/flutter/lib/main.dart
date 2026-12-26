@@ -1,0 +1,314 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'bridge/host_server.dart';
+import 'bridge/python_runtime.dart';
+import 'bridge/debug_runner.dart';
+import 'ui/config_page.dart';
+import 'webview/login_webview.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const DjcHelperApp());
+}
+
+class DjcHelperApp extends StatefulWidget {
+  const DjcHelperApp({super.key});
+
+  @override
+  State<DjcHelperApp> createState() => _DjcHelperAppState();
+}
+
+class _DjcHelperAppState extends State<DjcHelperApp> {
+  final HostServer _host = HostServer();
+  late final PythonRuntime _runtime = PythonRuntime(_host);
+  bool _ready = false;
+  String _initError = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _startRuntime();
+  }
+
+  Future<void> _startRuntime() async {
+    try {
+      await _runtime.start();
+      await _runtime.waitReady();
+      if (mounted) setState(() => _ready = true);
+      unawaited(runPendingDebugTasks(_host, _runtime));
+    } catch (e) {
+      if (mounted) setState(() => _initError = '$e');
+      _host.addLog('ERROR', '运行时启动失败: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _host.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'DNF蚊子腿小助手',
+      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
+      home: _InheritedHost(
+        host: _host,
+        child: _InheritedRuntime(
+          runtime: _runtime,
+          child: Scaffold(
+            appBar: AppBar(
+              title: const Text('DNF蚊子腿小助手（移动端）'),
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Center(
+                    child: Text(
+                      _ready ? 'Python 就绪' : '启动中',
+                      style: TextStyle(color: _ready ? Colors.green : Colors.orange),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            body: ValueListenableBuilder<bool>(
+              valueListenable: _host.webviewVisible,
+              builder: (context, webviewVisible, _) {
+                final screen = MediaQuery.sizeOf(context);
+                return Stack(
+                  children: [
+                    if (!_ready)
+                      Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CircularProgressIndicator(),
+                            const SizedBox(height: 16),
+                            Text(_initError.isEmpty ? '正在启动本地 Python 运行时...' : '启动失败: $_initError'),
+                          ],
+                        ),
+                      )
+                    else
+                      const _MainTabs(),
+                    // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
+                    // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
+                    Positioned(
+                      left: webviewVisible ? 0 : -10,
+                      top: webviewVisible ? 0 : -10,
+                      width: webviewVisible ? screen.width : 1,
+                      height: webviewVisible ? screen.height : 1,
+                      child: IgnorePointer(
+                        ignoring: !webviewVisible,
+                        child: Column(
+                          children: [
+                            SizedBox(
+                              height: webviewVisible ? MediaQuery.paddingOf(context).top + 48 : 0,
+                              child: webviewVisible
+                                  ? Material(
+                                      color: Theme.of(context).colorScheme.primaryContainer,
+                                      child: Padding(
+                                        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+                                        child: Row(
+                                          children: [
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: ValueListenableBuilder<String>(
+                                                valueListenable: _host.webviewHint,
+                                                builder: (context, hint, _) => hint.isEmpty
+                                                    ? const Text('登录 / 授权（完成后会自动继续）')
+                                                    : Text(
+                                                        hint,
+                                                        style: const TextStyle(
+                                                          fontWeight: FontWeight.bold,
+                                                          color: Colors.redAccent,
+                                                        ),
+                                                      ),
+                                              ),
+                                            ),
+                                            TextButton(
+                                              onPressed: () => _host.webviewVisible.value = false,
+                                              child: const Text('隐藏到后台'),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                            Expanded(child: LoginWebView(host: _host)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
+                    // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
+                    if (webviewVisible)
+                      ValueListenableBuilder<String>(
+                        valueListenable: _host.webviewHint,
+                        builder: (context, hint, _) {
+                          if (hint.isEmpty) return const SizedBox.shrink();
+                          // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
+                          return Align(
+                            alignment: const Alignment(0, -0.62),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              child: Material(
+                                elevation: 14,
+                                color: Colors.red.shade700,
+                                borderRadius: BorderRadius.circular(16),
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Row(
+                                        children: [
+                                          Icon(Icons.warning_amber_rounded, color: Colors.white, size: 34),
+                                          SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              '需要您手动完成验证',
+                                              style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(hint, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.4)),
+                                      Row(
+                                        mainAxisAlignment: MainAxisAlignment.end,
+                                        children: [
+                                          TextButton(
+                                            style: TextButton.styleFrom(foregroundColor: Colors.white),
+                                            onPressed: () => _host.webviewHint.value = '',
+                                            child: const Text('知道了，先隐藏提示'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MainTabs extends StatefulWidget {
+  const _MainTabs();
+
+  @override
+  State<_MainTabs> createState() => _MainTabsState();
+}
+
+class _MainTabsState extends State<_MainTabs> {
+  int _index = 0;
+  bool _running = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final runtime = _InheritedRuntime.of(context);
+    final host = _InheritedHost.of(context);
+    return Column(
+      children: [
+        Expanded(
+          child: IndexedStack(
+            index: _index,
+            children: [
+              ConfigPage(runtime: runtime),
+              _buildLogPage(host, runtime),
+            ],
+          ),
+        ),
+        BottomNavigationBar(
+          currentIndex: _index,
+          onTap: (i) => setState(() => _index = i),
+          items: const [
+            BottomNavigationBarItem(icon: Icon(Icons.settings), label: '配置'),
+            BottomNavigationBarItem(icon: Icon(Icons.play_arrow), label: '运行/日志'),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLogPage(HostServer host, PythonRuntime runtime) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: _running
+                  ? null
+                  : () async {
+                      setState(() => _running = true);
+                      try {
+                        host.addLog('INFO', '开始运行小助手...');
+                        final res = await runtime.call('runtime.start');
+                        host.addLog('INFO', '运行结果: $res');
+                      } catch (e) {
+                        host.addLog('ERROR', '运行失败: $e');
+                      } finally {
+                        setState(() => _running = false);
+                      }
+                    },
+              icon: const Icon(Icons.play_circle),
+              label: Text(_running ? '运行中...' : '运行小助手'),
+            ),
+          ),
+        ),
+        Expanded(
+          child: ValueListenableBuilder<List<String>>(
+            valueListenable: host.logs,
+            builder: (context, lines, _) {
+              return ListView.builder(
+                itemCount: lines.length,
+                itemBuilder: (context, i) => Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                  child: Text(lines[i], style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InheritedRuntime extends InheritedWidget {
+  final PythonRuntime runtime;
+  const _InheritedRuntime({super.key, required this.runtime, required super.child});
+
+  static PythonRuntime of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_InheritedRuntime>()!.runtime;
+
+  @override
+  bool updateShouldNotify(covariant _InheritedRuntime oldWidget) => oldWidget.runtime != runtime;
+}
+
+class _InheritedHost extends InheritedWidget {
+  final HostServer host;
+  const _InheritedHost({super.key, required this.host, required super.child});
+
+  static HostServer of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_InheritedHost>()!.host;
+
+  @override
+  bool updateShouldNotify(covariant _InheritedHost oldWidget) => oldWidget.host != host;
+}

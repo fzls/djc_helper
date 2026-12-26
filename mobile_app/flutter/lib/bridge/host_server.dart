@@ -1,0 +1,157 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+/// Python 侧通过本地 HTTP JSON-RPC 调用 Flutter 宿主能力。
+class HostServer {
+  HttpServer? _server;
+  int? _pythonPort;
+  final Completer<int> readyCompleter = Completer<int>();
+  final ValueNotifier<List<String>> logs = ValueNotifier<List<String>>([]);
+  /// 登录/授权时展示全屏 WebView，供用户扫码/输入/滑块验证；browser.open(visible=true) 打开，browser.close 隐藏
+  final ValueNotifier<bool> webviewVisible = ValueNotifier<bool>(false);
+
+  /// 登录页顶部横幅提示（例如需要用户完成滑块/选图/短信验证）；空字符串表示无提示
+  final ValueNotifier<String> webviewHint = ValueNotifier<String>('');
+  final List<String> _logBuffer = [];
+  String logFilePath = '';
+
+  /// 由 WebView 页面注册的实现
+  Future<void> Function(String url, String userAgent)? onOpenUrl;
+  Future<dynamic> Function(String js)? onEvalJs;
+  Future<List<Map<String, dynamic>>> Function(String url)? onGetCookies;
+  Future<void> Function()? onClearCookies;
+  Future<String> Function()? onCurrentUrl;
+  Future<void> Function()? onCloseWebView;
+  Future<void> Function(String url)? onOpenExternal;
+  Future<void> Function()? onResume;
+  Future<void> Function(String title, String text)? onAlert;
+
+  String get url => _server == null ? '' : 'http://127.0.0.1:${_server!.port}/';
+
+  Future<void> start() async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server!.listen(_handleRequest);
+  }
+
+  void addLog(String level, String text) {
+    final line = '[$level] $text';
+    _logBuffer.add(line);
+    if (_logBuffer.length > 1000) {
+      _logBuffer.removeRange(0, _logBuffer.length - 1000);
+    }
+    logs.value = List<String>.from(_logBuffer);
+    if (logFilePath.isNotEmpty) {
+      // 调试用：同步追加到文件，方便 adb 直接读取运行日志
+      try {
+        File(logFilePath).writeAsStringSync('${DateTime.now().toIso8601String()} $line\n', mode: FileMode.append);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _handleRequest(HttpRequest req) async {
+    Map<String, dynamic> body = {};
+    try {
+      final raw = await utf8.decoder.bind(req).join();
+      body = jsonDecode(raw) as Map<String, dynamic>;
+      final method = body['method'] as String? ?? '';
+      final params = (body['params'] as Map<String, dynamic>?) ?? {};
+      final result = await _dispatch(method, params);
+      _respond(req, {'ok': true, 'result': result});
+    } catch (e) {
+      _respond(req, {'ok': false, 'error': '$e'});
+    }
+  }
+
+  void _respond(HttpRequest req, Map<String, dynamic> payload) {
+    req.response.statusCode = 200;
+    req.response.headers.contentType = ContentType.json;
+    req.response.write(jsonEncode(payload));
+    req.response.close();
+  }
+
+  Future<dynamic> _dispatch(String method, Map<String, dynamic> p) async {
+    switch (method) {
+      case 'runtime.ready':
+        final port = p['port'] as int;
+        _pythonPort = port;
+        if (!readyCompleter.isCompleted) readyCompleter.complete(port);
+        addLog('INFO', 'Python 运行时已就绪 (port=$port)');
+        return true;
+      case 'runtime.log':
+        addLog(p['level'] as String? ?? 'INFO', p['text'] as String? ?? '');
+        return true;
+      case 'runtime.print':
+        addLog('PRINT', p['text'] as String? ?? '');
+        return true;
+      case 'ui.alert':
+        if (onAlert != null) await onAlert!(p['title'] as String? ?? '提示', p['text'] as String? ?? '');
+        return true;
+      case 'ui.hint':
+        webviewHint.value = p['text'] as String? ?? '';
+        return true;
+      case 'browser.open':
+        if (p['visible'] == true) webviewVisible.value = true;
+        if (onOpenUrl != null) {
+          await onOpenUrl!(p['url'] as String? ?? '', p['userAgent'] as String? ?? '');
+        }
+        return true;
+      case 'browser.eval':
+        if (onEvalJs != null) return await onEvalJs!(p['js'] as String? ?? '');
+        return null;
+      case 'browser.cookies':
+        if (onGetCookies != null) return await onGetCookies!(p['url'] as String? ?? '');
+        return [];
+      case 'browser.clear':
+        if (onClearCookies != null) await onClearCookies!();
+        return true;
+      case 'browser.currentUrl':
+        if (onCurrentUrl != null) return await onCurrentUrl!();
+        return '';
+      case 'browser.close':
+        webviewVisible.value = false;
+        if (onCloseWebView != null) await onCloseWebView!();
+        return true;
+      case 'browser.hide':
+        webviewVisible.value = false;
+        return true;
+      case 'browser.show':
+        webviewVisible.value = true;
+        return true;
+      case 'browser.openExternal':
+        if (onOpenExternal != null) await onOpenExternal!(p['url'] as String? ?? '');
+        return true;
+      case 'browser.onResume':
+        if (onResume != null) await onResume!();
+        return true;
+      default:
+        throw Exception('未知宿主方法: $method');
+    }
+  }
+
+  Future<dynamic> callPython(String method, [Map<String, dynamic> params = const {}]) async {
+    final port = _pythonPort;
+    if (port == null) throw Exception('Python 运行时尚未就绪');
+    final client = HttpClient();
+    try {
+      final req = await client.post('127.0.0.1', port, '/');
+      req.headers.contentType = ContentType.json;
+      final payload = utf8.encode(jsonEncode({'method': method, 'params': params}));
+      req.contentLength = payload.length;
+      req.add(payload);
+      final resp = await req.close();
+      final text = await utf8.decoder.bind(resp).join();
+      final data = jsonDecode(text) as Map<String, dynamic>;
+      if (data['ok'] != true) throw Exception(data['error'] ?? 'Python 调用失败');
+      return data['result'];
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> dispose() async {
+    await _server?.close(force: true);
+  }
+}

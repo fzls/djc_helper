@@ -1,0 +1,59 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:serious_python/serious_python.dart';
+
+import 'host_server.dart';
+
+class PythonRuntime {
+  final HostServer host;
+  bool _started = false;
+
+  PythonRuntime(this.host);
+
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    await host.start();
+
+    final appDir = await getApplicationDocumentsDirectory();
+    host.logFilePath = '${appDir.path}/runtime_log.txt';
+    try {
+      await File(host.logFilePath).writeAsString('');
+    } catch (_) {}
+    final dataDir = '${appDir.path}/djc_helper_data';
+    final templatePath = '${appDir.path}/config.mobile.template.toml';
+    final templateBytes = await rootBundle.load('assets/config.mobile.template.toml');
+    await File(templatePath).writeAsBytes(templateBytes.buffer.asUint8List());
+
+    String mobileAppDir = '';
+    try {
+      mobileAppDir = await SeriousPython.prepareApp();
+    } catch (e) {
+      host.addLog('WARN', 'prepareApp 失败: $e');
+    }
+
+    SeriousPython.run(
+      appFileName: 'main.py',
+      environmentVariables: {
+        'DJC_BRIDGE_DART_URL': host.url,
+        'DJC_MOBILE_DATA_DIR': dataDir,
+        'DJC_MOBILE_CONFIG_TEMPLATE': templatePath,
+        'DJC_MOBILE_APP_DIR': mobileAppDir,
+      },
+    ).then((_) {
+      host.addLog('WARN', 'Python 运行时已退出');
+    }).catchError((Object e) {
+      host.addLog('ERROR', 'Python 运行时异常退出: $e');
+    });
+  }
+
+  Future<void> waitReady({Duration timeout = const Duration(seconds: 60)}) {
+    return host.readyCompleter.future.timeout(timeout);
+  }
+
+  Future<dynamic> call(String method, [Map<String, dynamic> params = const {}]) {
+    return host.callPython(method, params);
+  }
+}

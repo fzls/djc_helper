@@ -645,7 +645,8 @@ class QQLogin:
             self._hint("")
             if not lr.skey:
                 self._log(f"移动端登录超时未获取到 skey（mode={login_mode}, auto={auto}）")
-                return lr
+                # 与 PC 端契约一致：登录失败抛异常，避免调用方把空 uin/skey 当成功结果落盘
+                raise TimeoutError(f"移动端登录超时未获取到 skey（mode={login_mode}, auto={auto}）")
             self._log(f"获取到 uin/skey（uin 尾号 {lr.uin[-4:]}）")
             if login_mode == self.login_mode_djc:
                 return self._finish_djc_oauth(browser, lr)

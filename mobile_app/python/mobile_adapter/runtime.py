@@ -124,7 +124,7 @@ def _ensure_login(account, common_cfg) -> tuple:
         # v1 不支持 by_hand，自动迁移为 qr_login
         account.login_mode = account.login_mode_qr_login
     helper = djc_helper.DjcHelper(account, common_cfg, None)
-    if account.account_info.has_login():
+    if account.account_info.has_login() and account.account_info.skey:
         return True, "使用本地缓存的登录态"
     ai = account.account_info
     if account.login_mode == account.login_mode_auto_login and not (ai.account and ai.password):
@@ -137,7 +137,7 @@ def _ensure_login(account, common_cfg) -> tuple:
             helper.update_skey_auto_login()
     except Exception as e:
         return False, f"登录异常: {e!r}"
-    if account.account_info.has_login():
+    if account.account_info.has_login() and account.account_info.skey:
         return True, "登录成功"
     return False, "登录未完成（可能需要人工完成验证码或超时）"
 

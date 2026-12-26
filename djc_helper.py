@@ -691,6 +691,7 @@ class DjcHelper:
             ("DNF落地页活动_ide", self.dnf_luodiye_ide),
             ("DNF井盖杯决斗场", self.dnf_jinggai_pk),
             ("WeGame活动", self.dnf_wegame),
+            ("登仙录预热", self.dnf_dxl),
         ]
 
     def expired_activities(self) -> list[tuple[str, Callable]]:
@@ -11184,6 +11185,67 @@ class DjcHelper:
             **extra_params,
         )
 
+    # --------------------------------------------登仙录预热--------------------------------------------
+    @try_except()
+    def dnf_dxl(self):
+        show_head_line("登仙录预热")
+        self.show_not_ams_act_info("登仙录预热")
+
+        if not self.cfg.function_switches.get_dnf_dxl or self.disable_most_activities():
+            show_act_not_enable_warning("登仙录预热")
+            return
+
+        self.check_dnf_dxl()
+
+        for item_id in range_from_one(7):
+            self.dnf_dxl_op(f"编年史进度更新-{item_id}", "659577", itemid=item_id) # vrTCID
+            time.sleep(3)
+
+        for key in ["chronicle", "his1", "his2", "peo1", "peo2", "peo3"]:
+            self.dnf_dxl_op(f"参悟进度更新-{key}", "657928", sVolumeKey=key) # lg5IT9
+            time.sleep(3)
+
+        self.dnf_dxl_op("本命法宝测算", "659279", itemid = random.randint(1, 19)) # ekBfv3
+
+        rewards = [
+            {"key": 'base', "name": '初入仙途'},
+            {"key": 'three', "name": '参悟三卷'},
+            {"key": 'six', "name": '六卷参透'},
+            {"key": 'quiz', "name": '测一测本命法宝'},
+        ]
+        for reward in rewards:
+            key, name = reward["key"], reward["name"]
+            self.dnf_dxl_op(f"修行奖励领取-{name}", "657936", sRewardKey=key) # 0wGMGP
+            time.sleep(3)
+
+    def check_dnf_dxl(self, **extra_params):
+        return self.ide_check_bind_account(
+            "登仙录预热",
+            get_act_url("登仙录预热"),
+            activity_op_func=self.dnf_dxl_op,
+            sAuthInfo="",
+            sActivityInfo="",
+        )
+
+    def dnf_dxl_op(
+        self,
+        ctx: str,
+        iFlowId: str,
+        print_res=True,
+        **extra_params,
+    ):
+        iActivityId = self.urls.ide_iActivityId_dnf_dxl
+
+        return self.ide_request(
+            ctx,
+            "comm.ams.game.qq.com",
+            iActivityId,
+            iFlowId,
+            print_res,
+            get_act_url("登仙录预热"),
+            **extra_params,
+        )
+
     # --------------------------------------------辅助函数--------------------------------------------
     def get(
         self,
@@ -12115,6 +12177,6 @@ if __name__ == "__main__":
         djcHelper.get_bind_role_list()
 
         # djcHelper.dnf_kol()
-        djcHelper.dnf_luodiye_ide()
+        djcHelper.dnf_dxl()
 
     pause()

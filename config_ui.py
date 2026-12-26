@@ -3071,6 +3071,7 @@ class FunctionSwitchesConfigUi(QWidget):
             ("DNF落地页活动", "get_dnf_luodiye"),
             ("DNF井盖杯决斗场", "get_dnf_jinggai_pk"),
             ("WeGame活动", "get_dnf_wegame"),
+            ("登仙录预热", "get_dnf_dxl"),
         ],
         "QQ空间pskey": [
             ("集卡", "get_ark_lottery"),

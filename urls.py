@@ -64,6 +64,7 @@ not_ams_activities = [
     newNotAmsActInfo("2026-11-26 10:00:00", "2027-01-06 18:00:00", "DNF落地页活动_ide"),
     newNotAmsActInfo("2026-11-26 10:00:00", "2026-12-27 23:59:59", "DNF井盖杯决斗场"),
     newNotAmsActInfo("2026-11-27 00:00:00", "2026-12-23 23:59:59", "WeGame活动"),
+    newNotAmsActInfo("2026-12-18 00:00:00", "2027-01-28 23:59:59", "登仙录预热"),
     #
     # 已过期活动
     #
@@ -136,6 +137,7 @@ act_name_to_url = {
     "DNF落地页活动_ide": "https://dnf.qq.com/cp/celebration/index.html",
     "DNF井盖杯决斗场": "https://dnf.qq.com/cp/a20261126covers/",
     "WeGame活动": "https://dnf.qq.com/cp/a20261102wegame/index.html",
+    "登仙录预热": "https://dnf.qq.com/cp/a20261218dxl/index.html",
     #
     # 已过期活动
     #
@@ -289,7 +291,7 @@ class Urls:
             "eas_url", "eas_refer", "iType", "iPage", "type", "sUin", "dayNum", "iFarmland", "fieldId", "sRice", "packageId", "targetId", "myId", "id", "iCardId", "iAreaId", "sRole", "drinksId",
             "gameId", "score", "loginDays", "iSuccess", "iGameId", "sAnswer", "index", "u_stage", "u_task_index", "u_stage_index", "num", "sPartition", "sPlatId", "source", "iIndex", "giftId", "iCode",
             "sDay", "iNum", "hour", "week", "points", "taskId", "workId", "iPackageIndex", "camp", "inviteCode", "npcIndex", "iRegisterUin", "iRoleId", "iArea", "iJob", "rewardId", "indexKey", "cardIndex",
-            "sPass", "rewardIndex", "sTaskKey", "iTier", "sLevelKey",
+            "sPass", "rewardIndex", "sTaskKey", "iTier", "sLevelKey", "itemid", "sVolumeKey", "sRewardKey",
         ]
         # 其他链接需要默认填充的空参数
         # re: 这个不是公共参数的意思，这里额外是补充的空值参数，比如非ame和ide的其他活动链接中需要的参数
@@ -383,6 +385,7 @@ class Urls:
         self.ide_iActivityId_dnf_jinggai_stronger = "27_TkwEUX"  # 井盖杯强者之路
         self.ide_iActivityId_dnf_summer_gift_act = "44_bXKoaI"  # 夏日礼包
         self.ide_iActivityId_dnf_jinggai_pk = "17_N2NtZ9"  # DNF井盖杯决斗场
+        self.ide_iActivityId_dnf_dxl = "44_zQuvGz"  # 登仙录预热
 
         # re: 部分情况下，可能会同时关联ame和ide活动，这里放到一起管理
         self.iActivityId_majieluo = "603648"  # DNF马杰洛的规划

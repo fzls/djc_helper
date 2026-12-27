@@ -1,6 +1,8 @@
 # 小助手移动端 App v1 设计方案（Android 先行，iOS 复用）
 
 > v4.1 修订：第四轮审核已确认「方案文档层面通过，可进入 P0」。本版补齐 P0 门槛与不通过时的降级条件、运行入口配置一致性、敏感数据与系统备份防泄漏、闭包自检误报、selenium stub 层级、日志节流与首启契约。
+>
+> **落地状态（2026-12-27）**：第 1~11 节保留设计初期方案与取舍过程；最终实现范围（全功能配置/付费/其他功能、8 种登录模式、二维码导入、Android 前台服务/定时/自动更新等）、真机验证结果与已知限制以 **§14** 为准。
 
 ## 1. 目标与已确认决策
 
@@ -264,3 +266,55 @@ flutter build appbundle    # 分发
 - **实测**：小号六号（467473259，测试账号）普通登录/空间 p_skey/djc OAuth 均自动成功（偶尔需短信验证，由用户按提示操作）；`道聚城` 活动完整跑通（真实余额 8275 等）。`小酱油` 仍报 lumen `err_code 11001 lumen api params is invalid`，待查。
 - **一键登录（保留开关 `TRY_ONE_KEY=False`）**：参考一步助手——`wtloginmqq://...&schemacallback=<scheme>://` 可让 QQ 以自定义 scheme 回调 `ssl.ptlogin2.qq.com/jump?...`，在自家 WebView 加载完成登录；需 Manifest 注册 scheme 并实现 MainActivity.onNewIntent 转发。未带 schemacallback 的 `pt.doOneKey()` 会落到系统浏览器（无会话 Cookie 被拒）。
 - **构建**：`build/serious_app` 作 Python staging（与 Gradle `build/app` 分离）；`--exclude` 相对 python 目录；`SERIOUS_PYTHON_BUILD_DIST`/`SERIOUS_PYTHON_DART_BRIDGE_DIST` 指向 `~/.flet/cache` 避免 GitHub 下载；Gradle 需 Java 25（Android Studio JBR）。
+
+## 14. 最终落地范围、真机验证与已知限制（2026-12-27）
+
+### 14.1 最终功能范围
+
+- **平台与工程**：Android 先行（minSdk 23+，targetSdk 36），iOS 后续复用 WKWebView/Cookie 适配；Python 侧继续由 `sync_core.py` 同步 PC 核心源码到 gitignored 的 `mobile_app/python/_core/`，并做依赖闭包自检（当前 40 个模块）。
+- **PC 侧共享/配套改动**：新增 Qt-free `activity_switches.py`、`config_defaults.py`、`config_qr.py`；`config_ui.py` 复用共享默认值填充/开关表并新增二维码导出按钮与对话框；`requirements_z_base.txt` 增加 `qrcode==7.4.2`（pip 会自动安装 `pypng` 等依赖）；按已下线确认将「小酱油周礼包和生日礼包」从 `djc_helper.py` 活跃活动与 `urls.py` 活跃列表移入过期列表。
+- **主界面**：底部为「配置 / 运行与日志」两个 Tab；配置页含「账号 / 公共配置 / 付费相关 / 其他功能」四个 Tab 与底部常驻保存条。运行前自动保存配置；运行中禁止保存配置与导入二维码；Python `ui.alert` 通过 Flutter 弹窗队列展示。
+- **账号与详情页**：账号 Tab 顶部提供「清除登录状态」「扫码导入配置」，支持添加/删除账号并显示启用状态与登录模式；点击账号进入完整详情表单（基本信息、角色绑定、道聚城、兑换道具、心悦组队、心悦特权专区兑换、dnf助手、漫画、集卡、dnf论坛、心悦app、会员关怀、各类子编辑器与活动开关）。不暴露 uin/skey 手填字段；登录态在运行前自动触发并缓存到本机。
+- **登录模式**：支持 `normal` / `xinyue` / `qzone` / `club_vip` / `iwan` / `supercore` / `djc` / `jinggai` 8 种；`wegame` / `guanjia` 标记为不支持并跳过。`by_hand` 自动迁移为 `qr_login`。
+  - 心悦/道聚城/井盖/爱玩/超享玩采用真实页面 OAuth 链路或页面回调：`iwan` 使用 `client_id=101489622` + `redirect_uri=https://iwan.qq.com/login/qqcallback?ru=...`，等待 qqcallback 写入 `vqq_openid`/`vqq_access_token`；`supercore`/`jinggai` 使用嵌套 redirect_uri，先打开活动页预置 `qclogin_state=STATE` Cookie，再让 `qc_redirect`/`qccallback` 页面自行完成 `codeToSession` 并读取 `openid`/`access_token`。
+  - 一键登录（`wtloginmqq://` + `schemacallback=djcmobile://`）保留实现与 `https://ssl.ptlogin2.qq.com/jump` 回调过滤，但 **默认关闭**（`TRY_ONE_KEY=False`）：实测部分手机 QQ 版本忽略 `schemacallback`，改用系统默认浏览器打开 `ssl.ptlogin2.qq.com/jump`，无法自动回传登录态。调试参数 `one_key=True` 可单独开启试验。
+  - 停止操作可中断等待中的登录循环（停止事件注入 `qq_login`），运行中停止会在当前活动结束后停止。
+- **付费与其他功能**：付费相关全量复刻（卡密/直购/支付宝红包/月卡/DLC 提示/查询购买信息/购买链接）；其他功能含公告查看、加群/Telegram 链接、付费指引、使用教程文字/视频、定时运行与权限引导、检查更新与 App 内下载安装。
+- **自动更新**：启动/运行结束时按 `auto_update_on_start`（总开关）与 `check_update_on_start` / `check_update_on_end` 触发 `update.autoCheck`；仅当已购买自动更新 DLC 且有新版本时自动下载 APK 并通过 FileProvider 拉起系统安装器；未购买 DLC 时手动「检查更新」弹窗引导前往与 PC 相同的下载链接并展示提取码。Android 包命名约定：alist `/{remote}/DNF蚊子腿小助手_Android_v{version}_by风之凌殇.apk`，GitHub Release asset `djc_helper_mobile.apk`。
+- **二维码导入配置**：
+  - PC 端 `ConfigQrDialog`：将完整配置与默认配置差异裁剪为 JSON → zlib → base64url，前缀 `DJCCFG1:`；payload ≤1600 字符时直接把内容放入单个二维码（无需同一局域网），否则启动临时 `ThreadingHTTPServer`（随机 token，关闭窗口即停止），二维码为 `djcconfig://<lan_ip>:<port>/<token>`，手机扫码后通过局域网 GET 拉取配置。
+  - 手机端 `QrImportPage`（`mobile_scanner` 相机扫描）→ 确认 → `config.importFromQr` 支持 `DJCCFG1:` 直接 payload、`djcconfig://` 局域网地址及 http(s) 地址；合并回默认完整配置后校验、原子保存并重载，返回账号数量与名称。
+  - 安全提示：二维码内容可能包含账号密码/登录票据/临时访问令牌，禁止截图外传。PC 端依赖 `qrcode==7.4.2` 并自动安装 `pypng`/`typing-extensions` 等依赖。
+- **后台运行与定时**：
+  - `DjcRunService` 前台服务：运行时显示常驻通知（含「停止」动作，经 `MainActivity.dispatchStopRun` → Flutter `runtime.stop`）、持有 `PARTIAL_WAKE_LOCK`（10h 上限），运行结束/停止后移除通知。
+  - 定时任务：支持多条「时间 + 星期」；`AlarmManager.setExactAndAllowWhileIdle`，无精确闹钟权限时降级为 `setAndAllowWhileIdle` 并引导开启系统精确闹钟设置；使用 `PendingIntent.getActivity` 拉起 `MainActivity` 并传入 `djc_scheduled_run` 标记，Flutter 就绪后自动切到运行页并调用 `runtime.start`。
+  - 每次启动 App 以及定时触发后都会重新计算并注册下一次闹钟（一次性闹钟重排）；`BootReceiver` 监听 `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` / `TIME_SET` / `TIMEZONE_CHANGED` 仅重新注册定时，不做开机自启运行。
+  - 权限引导：通知权限、精确闹钟权限、忽略电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`）及「后台运行权限设置」入口（优先跳转 MIUI 权限编辑/自启动页，失败回退系统应用详情页）。
+- **隐私与配置读写**：`allowBackup=false` + `dataExtractionRules` / `fullBackupContent` 排除敏感数据；日志转发去除 ANSI 转义并脱敏敏感字段；三类写路径由 `bootstrap` 安装 `db_lock.install_db_locks`（DBInterface 原子写+锁、`util.with_cache` 锁外网络/锁内合并、`urls.py` 直接写替换为原子临时文件+`os.replace`）。
+
+### 14.2 真机与离线验证记录（Xiaomi 15 Ultra / Android 17 / arm64-v8a）
+
+- **构建与运行**：`bash mobile_app/build/build_android.sh` 可生成 debug APK 并覆盖安装；App 启动后 Python 运行时正常就绪，配置/日志页可正常渲染。
+- **配置与二维码**：`config.save` 落盘正常（含补全/动态字段剥离/原子写）；`config.importFromQr` 实测从 PC 临时局域网服务导入完整 11 账号配置成功（约 0.4s，返回 11 个账号名），直连 `DJCCFG1:` payload 导入 1 个测试账号成功。离线验证 `config_qr`：真实 11 账号配置 payload 长度 9350 字符、roundtrip 账号名一致、无动态字段、LAN 服务 200/错误 token 404；`qrcode` 矩阵生成：直连 88 字符 45 模块、LAN URL 37 模块、1600 字符 129 模块（未在真实 PyQt 窗口运行配置工具，因本机缺少 PyQt 运行环境，但编码/服务/矩阵逻辑均已验证）。
+- **登录 8 模式（小号六号，账密模式）**：
+  - `normal`：`apps_p_skey` 长度 44（`p_skey` 走显式目标域名补齐）；`qzone`：`p_skey` 44；`club_vip`：`p_skey` 44（通过显式 CookieManager URL 读取修复中间页跳转问题）。
+  - `xinyue`：`xinyue_openid/xinyue_access_token` 32/32；`djc`：`common_openid/common_access_token` 32/32；`jinggai`：`common_openid/common_access_token` 32/32；`iwan`：`iwan_openid/iwan_access_token` 32/32；`supercore`：`common_openid/common_access_token` 32/32。
+  - 验证码/短信安全验证提示卡片可在 WebView 上方正确显示；`微信/手Q` 等不支持模式跳过逻辑已覆盖。
+  - 一键登录：真机验证可拉起手机 QQ 授权页、应用内回调链路可通过 `djcmobile://` 回到 WebView；但本机 QQ 实际授权后以默认浏览器打开 `https://ssl.ptlogin2.qq.com/jump` 导致无法自动完成，故默认关闭。
+- **后台服务与定时（真机）**：
+  - 前台服务：运行测试账号时 `DjcRunService` 为 `isForeground=true`，通知栏显示常驻通知；App 内「停止」可在约 1s 内中断等待中的登录（日志出现 `已停止登录`），服务与通知随即清除。
+  - 精确闹钟：`setExactAndAllowWhileIdle` 注册成功（`exactAllowReason=permission`）；App 处于前台时到点自动拉起运行页、启动前台服务并写入运行日志；触发后自动重排下一次闹钟（验证从当日 18:48 重排到次日 18:48）。
+  - 通知栏「停止」动作使用 `PendingIntent.getService(ACTION_STOP)`，与 App 内停止共用 `runtime.stop` 链路；MIUI 通知卡片默认折叠操作按钮，本次真机通过 App 内「停止」完成停止链路验证（通知动作本身待 MIUI 手动展开/后续复测）。
+  - **已知限制（重要）**：Xiaomi HyperOS/MIUI 在 App 退回后台或息屏后会触发 GreezeManager 快速冻结（logcat：`triggerQuickFreezeMode ... reason=quit`、`FZ uid ... reason=tobg success`、`cached alarm!`），导致精确闹钟被系统缓存/推迟（`dumpsys alarm` 曾出现 `whenElapsed +364天`），定时运行不会按点触发。代码已增加忽略电池优化请求、后台权限设置入口和说明；需在系统设置里为应用开启「自启动」、省电策略设为「无限制」并允许「后台弹出界面」后再真机复测。其他国产 ROM 也可能有类似后台限制。
+- **离线/桌面验证**：
+  - 三类写路径在桌面隔离 `bootstrap()` 环境并发验证：`with_cache` 20 个并发 key 无丢失且 DB JSON 合法；`DBInterface.update` 40 次并发递增总计 40；`urls.open` 并发原子写最终内容完整、无 `.tmp` 残留。
+  - `update.check` 桌面联调成功返回当前/最新版本与网盘链接；`update.autoCheck` 无账号时跳过（`no_accounts`）；真机 APK 下载与系统安装器拉起尚未端到端验证（需远端存在对应 Android 安装包资源并授予「安装未知应用」权限）。
+  - `sync_core.py` 闭包自检通过（40 个模块）。
+
+### 14.3 遗留与后续
+
+1. 按上述 MIUI 权限配置后复测后台/息屏定时；如仍不稳定，评估 `PendingIntent.getBroadcast` + 前台服务启动或无界面 FlutterEngine 方案，并补充其他 ROM 的后台权限引导。
+2. 恢复正式 11 账号配置后做最终多账号并发完整回归（此前版本已跑通 7/7 账号，需用最终构建再回归一次）。
+3. 真机验证自动更新 APK 的 alist/GitHub 下载与 FileProvider 安装器端到端流程。
+4. iOS 适配（WKWebView CookieManager、只读代码目录、后台限制等）。
+5. 一键登录后续探索（若要让用户默认用于自动登录，需要处理 QQ 回调落到浏览器的问题或引导将本应用设为默认浏览器）。

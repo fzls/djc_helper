@@ -848,6 +848,8 @@ def cmd_update_auto_check(params: dict) -> dict:
         return {"ok": True, "should_download": False, "skipped": True, "reason": "check_disabled"}
 
     qq_accounts = _collect_qq_accounts(cfg)
+    if not qq_accounts:
+        return {"ok": True, "should_download": False, "skipped": True, "reason": "no_accounts"}
     try:
         from main_def import has_buy_auto_updater_dlc
 

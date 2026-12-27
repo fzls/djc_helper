@@ -10,12 +10,14 @@ import json
 import os
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from typing import Any
 
 from .platform import _atomic_write_text
 
 _DB_LOCK = threading.RLock()
+_FILE_REPLACE_LOCK = threading.Lock()
 
 
 def _atomic_save_db(db: Any) -> None:
@@ -128,7 +130,15 @@ def _atomic_open_text(filepath: str, mode: str, encoding: str = "utf-8"):
     try:
         with os.fdopen(fd, mode, encoding=encoding) as f:
             yield f
-        os.replace(tmp, filepath)
+        with _FILE_REPLACE_LOCK:
+            for attempt in range(5):
+                try:
+                    os.replace(tmp, filepath)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.02)
     finally:
         if os.path.exists(tmp):
             try:

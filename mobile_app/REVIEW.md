@@ -36,3 +36,12 @@
 
 - 方案文档层面 **通过**，可以按 §10 进入 P0。
 - P0 结束必须产出：① 10 模式登录参数/降级表；② dart_bridge 双向调用闭环证明；③ 手机内 `import djc_helper → load_config → 跑 1 个免费活动` 记录；④ 三类写路径原子性验证结果。若 ① 或 ② 不通过，应先降级范围（例如只保证 `normal/qr_login` 或改为活动页人工交互模式），不要直接进入 P1/P2。
+
+## 五、最终落地核对（2026-12-27，详见 DESIGN.md §14）
+
+- **登录模式**：8 种支持模式（normal/xinyue/qzone/club_vip/iwan/supercore/djc/jinggai）均已真机验证账密登录成功；wegame/guanjia 标记不支持并跳过；一键登录保留但默认关闭（QQ 忽略 schemacallback 转默认浏览器）。
+- **运行入口**：改为 `runtime.start()` 无参，Python 重读已保存 `config.toml`；App 运行前自动保存并阻止运行中保存/导入；采用多账号并发（ThreadPoolExecutor，账号间并发、同账号活动串行、登录全局串行）。
+- **敏感数据与备份**：已配置 `allowBackup=false`、`dataExtractionRules`/`fullBackupContent`；日志转发脱敏并去除 ANSI；配置文件/登录票据不进入仓库。
+- **闭包与 stub**：`sync_core.py` 仅做顶层 import 闭包自检（当前 40 模块通过）；selenium stub 含三级模块结构；pycryptodome 3.23.0。
+- **三类写路径**：`db_lock.install_db_locks()` 已在 bootstrap 安装，并在桌面隔离 bootstrap 环境并发验证 `with_cache` / `DBInterface.update` / `urls.open` 原子性通过。
+- **新增配套**：PC 二维码导出/移动端扫码导入（`config_qr.py`、`config_ui.py`、`qrcode==7.4.2`）；Android 前台服务/定时/自动更新检查/付费与其他功能页；已知限制（MIUI/HyperOS 后台冻结导致定时不触发）与后续项见 DESIGN.md §14.3。

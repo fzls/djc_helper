@@ -24,6 +24,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
   List<Map<String, dynamic>> _schedules = [];
   bool _exactGranted = true;
   bool _notifGranted = true;
+  bool _ignoringBatteryOptimizations = true;
   bool _scheduleLoaded = false;
 
   JsonMap get _links => asJsonMap(widget.meta['externalLinks']);
@@ -52,11 +53,13 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     final schedules = await NativeBridge.getSchedules();
     final exactGranted = await NativeBridge.canScheduleExactAlarms();
     final notifGranted = await NativeBridge.hasNotificationPermission();
+    final ignoringBattery = await NativeBridge.isIgnoringBatteryOptimizations();
     if (!mounted) return;
     setState(() {
       _schedules = schedules;
       _exactGranted = exactGranted;
       _notifGranted = notifGranted;
+      _ignoringBatteryOptimizations = ignoringBattery;
       _scheduleLoaded = true;
     });
   }
@@ -64,10 +67,12 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
   Future<void> _refreshPermissions() async {
     final exactGranted = await NativeBridge.canScheduleExactAlarms();
     final notifGranted = await NativeBridge.hasNotificationPermission();
+    final ignoringBattery = await NativeBridge.isIgnoringBatteryOptimizations();
     if (!mounted) return;
     setState(() {
       _exactGranted = exactGranted;
       _notifGranted = notifGranted;
+      _ignoringBatteryOptimizations = ignoringBattery;
     });
   }
 
@@ -372,7 +377,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const InfoNote('运行小助手时会自动启用前台服务保持后台运行；通知栏可查看状态并点击「停止」。定时到点会自动启动应用并运行（需保持精确闹钟权限）。'),
+            const InfoNote('运行小助手时会自动启用前台服务保持后台运行；通知栏可查看状态并点击「停止」。定时到点会自动启动应用并运行（需保持精确闹钟权限）。\n\n小米/Redmi 等机型还需允许自启动、将省电策略设为「无限制」并允许「后台弹出界面」，否则锁屏或切后台后系统可能冻结应用，导致定时延迟或无法自动运行。'),
             ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
@@ -416,6 +421,45 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                       },
                       child: const Text('去开启'),
                     ),
+            ),
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: Icon(
+                _ignoringBatteryOptimizations ? Icons.battery_full : Icons.battery_alert_outlined,
+                color: _ignoringBatteryOptimizations ? Colors.green : Colors.orange,
+              ),
+              title: Text(
+                _ignoringBatteryOptimizations ? '已忽略电池优化' : '未忽略电池优化',
+                style: const TextStyle(fontSize: 14),
+              ),
+              subtitle: Text(
+                _ignoringBatteryOptimizations ? '系统不会因省电策略限制后台定时运行' : '锁屏/切后台后可能被系统冻结，导致定时不触发',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: _ignoringBatteryOptimizations
+                  ? null
+                  : OutlinedButton(
+                      onPressed: () async {
+                        await NativeBridge.requestIgnoreBatteryOptimizations();
+                        await _refreshPermissions();
+                      },
+                      child: const Text('去忽略'),
+                    ),
+            ),
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: const Icon(Icons.settings_applications_outlined, color: Colors.blueGrey),
+              title: const Text('后台运行权限设置', style: TextStyle(fontSize: 14)),
+              subtitle: const Text(
+                '小米/Redmi 等机型请开启自启动、省电策略无限制，并允许后台弹出界面',
+                style: TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                await NativeBridge.openBackgroundSettings();
+              },
             ),
             const Divider(),
             if (!_scheduleLoaded)

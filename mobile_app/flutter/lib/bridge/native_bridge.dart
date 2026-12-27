@@ -46,6 +46,18 @@ class NativeBridge {
     await _invoke<bool>('openExactAlarmSettings');
   }
 
+  static Future<bool> isIgnoringBatteryOptimizations() async {
+    return (await _invoke<bool>('isIgnoringBatteryOptimizations')) ?? true;
+  }
+
+  static Future<void> requestIgnoreBatteryOptimizations() async {
+    await _invoke<bool>('requestIgnoreBatteryOptimizations');
+  }
+
+  static Future<bool> openBackgroundSettings() async {
+    return (await _invoke<bool>('openBackgroundSettings')) ?? false;
+  }
+
   static Future<bool> canInstallPackages() async {
     return (await _invoke<bool>('canInstallPackages')) ?? true;
   }

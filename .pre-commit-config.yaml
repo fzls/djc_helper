@@ -62,6 +62,8 @@ repos:
     hooks:
       - id: mypy
         args: [ ]
+        # 移动端 Python 入口也叫 main.py，与根目录 main.py 冲突且运行时依赖桩模块，暂不纳入 mypy
+        exclude: ^mobile_app/
         additional_dependencies:
           - types-requests
           - types-toml

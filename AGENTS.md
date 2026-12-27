@@ -2,24 +2,53 @@
 
 ## 源码入口
 
-三个可执行程序的入口都在仓库根目录，构建映射见 `_build.py` 的 `build_configs`。
+桌面三个可执行程序的入口都在仓库根目录，构建映射见 `_build.py` 的 `build_configs`。
 
 - 主程序从 `main.py` 进入 `main_def.py` 的 `run`，活动逻辑在 `djc_helper.py` 的 `DjcHelper`。
 - 配置工具从 `config_ui.py` 的 `main` 进入。
 - 自动更新器入口是 `auto_updater.py`。
+- 移动端（Android/iOS）Flutter 壳入口是 `mobile_app/flutter/lib/main.dart`；内嵌 Python 入口是 `mobile_app/python/main.py`，依次走 `mobile_adapter.bootstrap` 与 `runtime.run_forever`。
+- `mobile_app/python/_core/` 是 `mobile_app/build/sync_core.py` 从仓库根目录同步生成的副本（已 gitignore），**不要直接改动**；改核心逻辑要改根目录 PC 文件后重新同步/构建，同步脚本会做顶层 import 闭包自检。
 
 ## 活动维护
 
 - 新增或恢复活动时，从 `DjcHelper.get_activity_funcs_to_run` 核对 `free_activities` 或 `payed_activities` 的注册。超快速模式由 `main_def.run` 传递方法名，`run_act` 按名调用。
-- 有开关时，对照活动方法读取的字段、`config.py` 的 `FunctionSwitchesConfig` 默认值和 `config_ui.py` 的 `FunctionSwitchesConfigUi` 分组。
+- 有开关时，对照活动方法读取的字段、`config.py` 的 `FunctionSwitchesConfig` 默认值和 `config_ui.py` 的 `FunctionSwitchesConfigUi` 分组；活动开关分组表在 `activity_switches.py`，由 PC 配置工具与移动端共用，不要只改其中一端。
 - 概览按注册名查 `urls.py` 的 `act_name_to_url` 和 `not_ams_activities`。未命中时间信息时，AMS/IDE 活动可通过同名方法加 `_op` 查询。延期先确认实际时间来源。
 - 下线前逐个确认已过期，再核对 `expired_activities`、界面过期分组和链接。查长期下线的实现时再看 `djc_helper_tomb.py`、`urls_tomb.py`。
+- 移动端复用 `free_activities`/`payed_activities` 与 `run_act`，活动方法本身通常无需区分平台；但 PC 端 `main.py` 里新增的**全局启动/收尾步骤**不会自动出现在移动端，必须同步核对 `mobile_adapter/runtime.py` 的 `_ensure_login`、`_run_accounts`、`_run_post_steps` 与 `_show_startup_prompts_async`。
 
 ## 配置读写
 
 - `config.py` 的 `load_config` 默认依次加载 `config.toml`、可选的 `config.toml.local`，再应用 `util.get_config_from_env` 选出的首个非空 `DJC_HELPER_CONFIG_*` 配置，Docker 也走这条路径。字段合并和列表重建见 `data_struct.ConfigInterface.auto_update_config`。
 - 云配置由 `config_cloud.py` 的 `load_config_cloud` 单独加载，先读下载目录中的 `config.cloud.toml`，再尝试异步更新供下次使用。
 - 配置工具会将合并结果写回受 Git 跟踪、随包发布的 `config.toml`。用脱敏的临时副本验证保存，隔离本地覆盖文件和环境配置，避免把真实账号或凭据写进提交和发布包。
+- 移动端配置保存在 `DJC_MOBILE_DATA_DIR`（Android 为应用文档目录下的 `djc_helper_data`，iOS 为 Application Support），首次启动由 `mobile_app/flutter/assets/config.mobile.template.toml` seed 出 `config.toml`，可通过 PC 配置工具二维码导入（`config_qr.py`）。配置保存前会备份到 `config_backups/`（保留最近 10 份；`config.toml` 缺失时从最新备份恢复）。
+- 主题等本机 UI 偏好保存在应用数据目录的 `ui_settings.json`，不写入 `config.toml`，不随配置二维码导入导出。
+
+## 移动端（Android / iOS）
+
+### 结构与边界
+
+- `mobile_app/python/mobile_adapter/`：`bootstrap.py` 控制 stub/目录/patch/注入顺序；`platform.py` 替换平台函数、脱敏与日志桥接；`runtime.py` 负责运行编排及配置/付费/公告/更新/调试命令；`qq_login.py` 是独立顶层登录实现（契约与 PC `LoginResult`/`QQLogin` 一致）；`browser.py` 封装全屏 WebView；`stubs.py`、`db_lock.py`、`bridge.py` 处理桌面依赖 stub、DB/文件原子写与 Python↔Flutter 本地 HTTP JSON-RPC。
+- `mobile_app/flutter/lib/`：`main.dart`（亮/暗主题、全屏 WebView、验证提示、日志页）；`bridge/host_server.dart`（Dart 宿主 RPC、日志缓冲与 ANSI 原样转发）、`bridge/python_runtime.dart`、`bridge/auto_update.dart`、`bridge/native_bridge.dart`；`ui/*` 对应 PC 配置工具各 Tab；`util/ansi_text.dart`（ANSI→TextSpan 与 light/dark 两套调色板）、`util/app_settings.dart`（本机偏好）。
+- 共享给移动端的 PC 侧模块：`activity_switches.py`、`config_defaults.py`、`config_qr.py`，以及 `config_ui.py` 对 `activity_switches` 的 import。新增共享字段/默认值要同时核对 PC 与移动端展示。
+
+### 运行与流程约定（须与 PC 打包版保持一致）
+
+- **付费口径**：`platform.patch_util_platform_funcs` 把 `util.run_from_src` 固定为 `False`，因为移动端以 `main.py` 启动会让 `sys.argv[0]` 以 `.py` 结尾，从而被误判为源码运行而全部放行。不要移除此补丁；免费用户只跑免费活动，付费活动仅在 `BuyInfo.is_active()` 生效时加入。
+- **启动预检**：`_ensure_login` 负责缓存/扫码/账密登录，并执行 `fetch_pskey`、`check_skey_expired`、`get_bind_role_list`；`_run_accounts` 检测重复 QQ（按 `disable_clear_login_status_when_duplicate_login` 决定清登录态中止或仅提示）。`_check_djc_role_binding` 是移动端改写版（只提示，不能照搬 PC 的 `while True + pause()` 阻塞循环）。
+- **运行前**：`show_buy_info` → `sas`（账号概览）→ `try_join_xinyue_team`（固定队/自动匹配）→ `show_activities_summary`；**运行后**：`_run_post_steps` 依次处理编年史补领、`try_take_xinyue_team_award`、`auto_send_cards`、`show_extra_infos`、付费信息与到期弹窗、`show_recommend_reward_tips`、`sas`、`show_lottery_status`。这些 PC 辅助函数通过 `_make_compat_cfg` 的副本调用：其中强制关闭 `enable_multiprocessing`/`enable_super_fast_mode`，避免误走 PC 多进程池分支。
+- **并发模型**：登录阶段共享一块 WebView，由 `_LOGIN_LOCK` 串行；登录完成后按 PC 公共配置三字段决定执行方式：`enable_multiprocessing` 关闭=串行；开启且 `enable_super_fast_mode` 关闭=账号级并发（账号内活动串行）；两者都开=所有「账号 × 活动」任务提交线程池（`ThreadPoolExecutor`，上限取 `cfg.get_pool_size()`，规则同 PC `multiprocessing_pool_size`：0=核数、-1=1/2、-2=1/4、-3=按模式、正整数=固定值）。每个任务是独立的账号/配置深拷贝，不要依赖共享可变状态；停止事件 `_STOP_EVENT` 由各任务开头检查。
+- **启动提示与杂务**：运行开始时触发 `try_migrate_db` 与日志目录清理；后台线程展示 PC 同款公告、首次新版本内容、版本过旧提醒；非 DLC 用户在启动/结束检查更新（`update.autoCheck` 返回 `should_notify`，Flutter 弹「发现新版本」对话框），DLC 用户 Android 自动下载 APK 并拉起安装器，iOS 不自动安装。
+- **登录能力**：支持 normal/xinyue/qzone/club_vip/iwan/supercore/djc/jinggai 八种登录态；`guanjia`/`wegame` 移动端标记不支持并返回空结果（当前相关活动已过期）；`by_hand` 自动迁移为 `qr_login`。`TRY_ONE_KEY=True` 默认在 `auto_login` 时先尝试手机 QQ 一键授权，30 秒未完成或账号不匹配回退账密；`qr_login` 仍由用户扫码/授权。滑块、选图、短信验证只通过 `ui.hint` / 全屏 WebView 提示人工完成，不做自动识别。
+
+### UI 约定
+
+- 默认浅色主题，`其他功能 → 外观 → 深色模式` 可切换并持久化到 `ui_settings.json`；`MaterialApp` 同时提供 `theme`/`darkTheme`。新增页面/控件用 `Theme.of(context).colorScheme`（如 `onSurfaceVariant`/`outline`/`dividerColor`），不要硬编码 `Colors.black54`/白/黑边框。
+- 日志页跟随主题：`util/ansi_text.dart` 的 `AnsiPalette.light/dark` 两套配色；Python 侧 `_BridgeLogHandler` 复用 PC `consoleLogFormatter`（保留 ANSI），`platform.sanitize(keep_ansi=True)` 用于日志/print，`ui.alert`/`ui.hint` 继续去 ANSI；`runtime_log.txt` 落盘去掉 ANSI。改脱敏规则（`skey`/`p_skey`/`password`/`access_token`/`qc_k`/`cookies`）时保留 keep_ansi 场景下不吞掉重置码、且不泄漏凭据。
+- 账号删除入口在账号详情页底部「危险操作」区（带二次确认），账号列表不直接放删除图标以免误触。付费页「购买卡密」区只在卡密界面显示时渲染（对齐 PC `enable_card_secret` / `show_card_secret` 逻辑）。
+- 启动后全屏 WebView 承载登录/验证，验证提示卡片放在屏幕中上部居中，不遮挡题目；不要改成阻塞运行或自动识别验证码。
 
 ## 开发与验证
 
@@ -27,11 +56,17 @@
 - Linux 运行和开发分别用 `requirements_linux.txt`、`requirements_linux_dev.txt`，Docker 用 `requirements_docker.txt`。共享运行和开发依赖分别在 `requirements_z_base.txt`、`requirements_z_dev_base.txt`。升级前核对 pywin32、leancloud 等依赖旁的打包兼容说明。
 - 先用开发环境的 `python -m pytest -q` 指定根目录下相关的 `test_*.py` 文件。涉及持久化时在隔离副本中运行，例如 `test_first_run.py` 会写入 `.db_v2`，`test_main_def.py` 会重置测试记录。
 - 完整检查见 `.github/workflows/pytest.yml` 和 `tox.ini`。`tox -e lint` 会按 `.pre-commit-config.yaml` 对全部跟踪文件运行钩子，可能自动改写文件。运行前后对照 Git 状态和差异，避免混入无关修改。
+- 移动端 Python 开发环境在 `mobile_app/python/.venv_mobile`（依赖见 `requirements_mobile.txt`、`pyproject.toml`；serious_python 6.2.0 + Python 3.12.16，注意 pycryptodome 需 3.23.0 等有移动 wheel 的版本）。Flutter SDK 路径见 `mobile_app/flutter/android/local.properties` 的 `flutter.sdk`；国内环境构建需设置 `PUB_HOSTED_URL=https://pub.flutter-io.cn`、`FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn`，并复用 `~/.flet/cache/python-build/v3.12.16`、`~/.flet/cache/dart-bridge/v1.12.0`（`build_android.sh` 会自动检测）。
+- 移动端验证顺序：`cd mobile_app/flutter && flutter analyze && flutter test`；改 Python 适配层先 `python -m py_compile` 相关文件；需真机验证时用 `bash mobile_app/build/build_android.sh --release` 重打包并 `adb install -r`（同签名可保留数据）。`mobile_app/build/android_smoke_test.sh`、`ios_smoke_test.sh` 与 `mobile_app/flutter/integration_test/app_smoke_test.dart` 供模拟器/CI 冒烟，**CI 不跑真实账号登录与活动**；集成测试断言避免依赖会被滚出屏幕的首条日志。
+- 真机调试注意：release 包不可 debuggable（`run-as` 失效）；调试配置/凭据放仓库外临时文件（如 `D:/_dev/djc_mobile_config*.toml`），不要提交、不要粘进日志或提交记录；隐私要求账号密码/skey/cookie/配置不出设备，统计上报在移动端 hook 为 no-op。
 
 ## 文档与发布
 
 - 先改根目录 `README.MD`、`CHANGELOG.MD`。发布时 `_commit_new_version.py` 会覆盖 `docs/README.md`、`docs/CHANGELOG.md`。需提前更新网站时只复制对应文件，直接运行该脚本会暂存整个 `docs/` 并创建提交。
-- 发布前核对 `version.py` 的 `now_version`、`ver_time` 与更新日志首个 `# v版本号 年.月.日` 标题，确保发布输入和标签对应同一版本。手填版本不会同步改变补丁和提交所用的版本号。
+- 发布前核对 `version.py` 的 `now_version`、`ver_time` 与更新日志首个 `# v版本号 年.月.日` 标题，确保发布输入和标签对应同一版本。手填版本不会同步改变补丁和提交所用的版本号。移动端 Android 的 versionName/versionCode 由 `mobile_app/build/get_app_version.py` 从 `version.py` 推导，改版本时两端自动对齐。
 - `_gen_changelog_for_github_release.py` 提取首个版本段。`update.py` 会解析更新日志的版本日期、顶部「更新公告」及 README 中的「链接: … 提取码: …」行。改版式时验证这些字段仍可提取。
 - 日常验包用临时目录核对清单。`_build.py` 会清空非空的本地 `test.py` 并更新构建环境，`_package.py` 会重建同版本发布目录。仅在明确发布时运行 `_release.py`，它还会提交、上传、重建标签并推送。
-- `AGENTS.md` 仅供仓库维护，不能进入发布包、增量补丁、Docker 镜像或源码归档。改打包范围时核对 `_package.py` 的文件清单和整目录复制项、`.dockerignore`、`.gitattributes`。
+- 移动端构建与分发：`bash mobile_app/build/build_android.sh [--debug|--release]`（release 仅 arm64-v8a，产物 `mobile_app/flutter/build/app/outputs/flutter-apk/djc_helper_mobile.apk` 及 `DNF蚊子腿小助手_Android_v{version}_by风之凌殇.apk`）；iOS 用 `build_ios.sh`（无签名 IPA，侧载见 `mobile_app/IOS_INSTALL.md`）。`.github/workflows/mobile_app_ci.yml` 跑 Flutter 测试、Android 模拟器冒烟（ubuntu-24.04 + KVM）与 iOS 无签名 IPA 冒烟；`.github/workflows/package.yml` 在 tag 发布时构建 Android/iOS 产物。
+- Android release 签名：解析优先级为环境变量 → `mobile_app/flutter/android/key.properties`（本地临时）→ 后台私有仓库 `android_signing/`（唯一保存地，默认位于主仓库同级 `../djc_helper_backend`，可用 `DJC_HELPER_BACKEND_DIR` 覆盖，逻辑见 `mobile_app/build/resolve_android_signing.py`）。GitHub Actions 使用 4 个 secrets：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`；`key.properties` 与 `*.jks`/`*.keystore` 已 gitignore，绝不能提交。更换密钥时同步更新后台仓库与 GitHub secrets。
+- 移动端设计/实现/限制/分发记录在 `mobile_app/DESIGN.md`（§14 实现范围与真机结果、§15 iOS、§16 分发与 CI），另有 `mobile_app/REVIEW.md`、`mobile_app/IOS_INSTALL.md`。改移动端架构、权限、签名、更新策略或已知平台限制时同步更新对应章节。
+- `AGENTS.md` 仅供仓库维护，不能进入发布包、增量补丁、Docker 镜像或源码归档（已配置 `.gitattributes` export-ignore、`.dockerignore`）。改打包范围时核对 `_package.py` 的文件清单和整目录复制项、`.dockerignore`、`.gitattributes`；`mobile_app/python/_core/`、`.venv_mobile/`、`mobile_app/flutter/build/`、`_screenshots/`、`p0_report.json` 等构建产物已在 `.gitignore` 排除。

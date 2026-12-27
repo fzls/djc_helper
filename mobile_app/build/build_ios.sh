@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # 在 macOS + Xcode 环境下构建 iOS 版本（本脚本无法在 Windows 上运行）。
 # 用法：
-#   bash mobile_app/build/build_ios.sh            # 构建未签名 debug 产物（flutter build ios --debug --no-codesign）
-#   bash mobile_app/build/build_ios.sh --ipa      # 构建 release ipa（需提前在 Xcode 配置好签名）
+#   bash mobile_app/build/build_ios.sh                  # 构建未签名 debug 产物（flutter build ios --debug --no-codesign）
+#   bash mobile_app/build/build_ios.sh --unsigned-ipa   # 构建未签名 release ipa（供 AltStore/SideStore 等自签名侧载，见 .github/workflows/ios_unsigned_build.yml）
+#   bash mobile_app/build/build_ios.sh --ipa            # 构建 release ipa（需提前在 Xcode 配置好签名）
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -41,6 +42,15 @@ dart run serious_python:main package ../python -p iOS \
 if [ "${1:-}" = "--ipa" ]; then
   flutter build ipa --release
   echo "IPA 已生成: $FLUTTER_APP/build/ios/ipa/"
+elif [ "${1:-}" = "--unsigned-ipa" ]; then
+  # 未签名 release 构建，手动打包为 ipa，供 AltStore/SideStore 使用 Apple ID 重签名后侧载
+  flutter build ios --release --no-codesign
+  IPA_DIR="$FLUTTER_APP/build/ios/ipa_unsigned"
+  rm -rf "$IPA_DIR"
+  mkdir -p "$IPA_DIR/Payload"
+  cp -R "$FLUTTER_APP/build/ios/iphoneos/Runner.app" "$IPA_DIR/Payload/"
+  (cd "$IPA_DIR" && zip -qr djc_helper_mobile_unsigned.ipa Payload)
+  echo "未签名 IPA 已生成: $IPA_DIR/djc_helper_mobile_unsigned.ipa"
 else
   flutter build ios --debug --no-codesign
   echo "iOS 产物已生成: $FLUTTER_APP/build/ios/iphoneos/Runner.app"

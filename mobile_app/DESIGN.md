@@ -341,12 +341,18 @@ flutter build appbundle    # 分发
   - `other_tab.dart`：iOS 隐藏「后台运行与定时」卡片，改为提示「iOS 受系统后台限制，暂不支持后台常驻与定时自动运行」；手动检查更新在 iOS 隐藏「下载并安装新版本」按钮（仅保留前往下载页面）。
   - `auto_update.dart`：iOS 跳过启动/结束时的自动更新检查（APK 安装仅 Android 支持）。
   - 其余登录 WebView、CookieManager（`flutter_inappwebview`）、二维码扫描（`mobile_scanner`）、配置/付费/公告等页面代码跨平台复用；无原生处理器的方法通道在 iOS 会走 Dart 侧兜底默认值。
+- **原生通道对齐（`ios/Runner/AppDelegate.swift`）**：按 Flutter 3.50 `FlutterImplicitEngineDelegate` + `applicationRegistrar.messenger()` 注册与 Android 一致的 `com.djchelper/native` / `com.djchelper/onekey` 通道：
+  - `startForegroundService`/`stopForegroundService` → 申请 `UIApplication.beginBackgroundTask` 后台执行时间并在运行期间 `isIdleTimerDisabled = true` 保持亮屏（对齐 Android 前台服务/常亮思路）；
+  - 通知权限 → `UNUserNotificationCenter` 查询/申请；
+  - 定时相关（`getSchedules`/`saveSchedules`/`canScheduleExactAlarms`）→ 返回空/不支持（iOS 侧 UI 已隐藏定时卡片）；
+  - `canInstallPackages`/`installApk`/`openBackgroundSettings` → `false`，`isIgnoringBatteryOptimizations`/`canDrawOverlays` → `true`（安全默认值，不误导界面）；
+  - `com.djchelper/onekey` 保留 `getInitialCallbackUrl` 入口（iOS 暂不做 QQ 一键登录回跳）。
 - **Info.plist**：`CFBundleDisplayName=DNF蚊子腿小助手`、`NSCameraUsageDescription`（二维码扫描）、`NSAppTransportSecurity.NSAllowsArbitraryLoads=true`、`LSApplicationQueriesSchemes`（mqq/mqqapi/mqqopensdkapi/mqqwpa/wtloginmqq/qq，供外部拉起 QQ）。
-- **构建脚本**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign`（或 `--ipa`）。
+- **构建脚本与 CI**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign` / `--unsigned-ipa`（release 未签名，打包 `build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa`）/ `--ipa`（需签名）。新增 `.github/workflows/ios_unsigned_build.yml`：在 `macos-latest` 上安装 Python 3.12 + Flutter 3.50.4，执行 `build_ios.sh --unsigned-ipa` 并上传未签名 IPA 产物（`workflow_dispatch` 或推送 `workbuddy/mobile-feasibility` 分支时触发），供 Windows 上 AltStore/SideStore 重签名后侧载到 iPad mini。
 
 ### 15.2 待 macOS / Xcode 环境验证
 
 1. 首次 `flutter build ios` 的依赖集成（Swift Package Manager / CocoaPods 自动生成）与 `serious_python_darwin` 打包步骤（Python 3.12 stdlib、dart_bridge、`pycryptodome` 等 native wheel 的 iOS xcframework 是否可用）。
-2. 签名与侧载：免费 Apple ID 可用 Xcode 直接装真机（7 天有效）或 AltStore/SideStore；长期分发需付费开发者账号（TestFlight/Ad Hoc）。当前可先用 iPad mini 做调试安装验证。
+2. 免费侧载流程：将分支推送到 GitHub（仓库需公开，macOS runner 免费；私有仓库按 10 倍分钟计）→ Actions 运行 `Build iOS Unsigned IPA` → 下载 artifact `djc_helper_mobile_ios_unsigned` 中的 `djc_helper_mobile_unsigned.ipa` → Windows 上用 AltStore/SideStore + 免费 Apple ID 重签名安装到 iPad mini（免费账号 7 天有效，需电脑同局域网自动续签；长期/免重签需付费开发者账号 TestFlight/Ad Hoc；iPadOS 需 ≥ 15，mini 4 上限 15、mini 5/6 更稳）。
 3. iPad 真机回归：登录（normal + 8 模式在 WKWebView/CookieManager 下的表现、验证码提示）、活动运行、配置读写、二维码扫码导入、公告/付费页。
 4. iOS 已知限制：无 Android 式后台常驻/定时/悬浮窗/APK 安装能力；`ui.alert` 等已非阻塞；息屏/切后台任务可能被系统挂起（P3 如需后台可评估 BGTaskScheduler，但无法长时间运行）。

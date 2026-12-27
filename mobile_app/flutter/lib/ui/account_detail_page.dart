@@ -9,6 +9,7 @@ class AccountDetailPage extends StatefulWidget {
   final JsonMap meta;
   final JsonMap switches;
   final Future<bool> Function()? onSave;
+  final Future<void> Function()? onDelete;
 
   const AccountDetailPage({
     super.key,
@@ -17,6 +18,7 @@ class AccountDetailPage extends StatefulWidget {
     required this.meta,
     required this.switches,
     this.onSave,
+    this.onDelete,
   });
 
   @override
@@ -44,6 +46,22 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final ok = await onSave();
     if (ok && mounted) {
       // 保存成功后保留当前页面继续编辑
+    }
+  }
+
+  Future<void> _confirmDelete() async {
+    final name = '${_account['name'] ?? ''}';
+    final confirmed = await showConfirmDialog(
+      context,
+      title: '删除账号',
+      text: '确定要删除账号「$name」吗？\n删除后记得保存配置。',
+      confirmText: '删除',
+    );
+    if (!confirmed || !mounted) return;
+    final onDelete = widget.onDelete;
+    Navigator.of(context).pop();
+    if (onDelete != null) {
+      await onDelete();
     }
   }
 
@@ -80,6 +98,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           _buildXinyueAppSection(),
           _buildVipMentorSection(),
           _buildSwitchesSection(),
+          if (widget.onDelete != null) _buildDeleteSection(),
         ],
       ),
     );
@@ -655,6 +674,42 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     return SectionCard(
       title: '活动开关',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+    );
+  }
+
+  Widget _buildDeleteSection() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 14, 10, 8),
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '危险操作',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.redAccent),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                '仅在确认要移除该账号时操作；删除后需要返回列表点击保存才会写入配置文件。',
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.redAccent,
+                  side: const BorderSide(color: Colors.redAccent),
+                ),
+                onPressed: _confirmDelete,
+                icon: const Icon(Icons.delete_forever_outlined),
+                label: const Text('删除该账号'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

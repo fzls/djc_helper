@@ -227,14 +227,8 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
   }
 
   Future<void> _deleteAccount(JsonMap account) async {
+    // 删除确认由账号详情页触发，这里直接移除并提示保存
     final name = '${account['name'] ?? ''}';
-    final confirmed = await showConfirmDialog(
-      context,
-      title: '删除账号',
-      text: '确定要删除账号「$name」吗？\n删除后记得保存配置。',
-      confirmText: '删除',
-    );
-    if (!confirmed || !mounted) return;
     final accounts = ensureList(_raw, 'account_configs');
     setState(() {
       accounts.removeWhere((a) => identical(a, account) || asJsonMap(a)['name'] == name);
@@ -251,6 +245,7 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
             meta: _meta,
             switches: _switches,
             onSave: () => saveConfig(showMessage: true),
+            onDelete: () => _deleteAccount(account),
           ),
         ))
         .then((_) {
@@ -344,17 +339,7 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
               ),
               title: Text(name.isEmpty ? '（未命名账号）' : name),
               subtitle: Text('${enabled ? '已启用' : '未启用'} · $modeLabel$qqText'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '删除账号',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _deleteAccount(acc),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
+              trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAccount(acc),
             ),
           );

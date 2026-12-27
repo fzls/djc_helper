@@ -230,9 +230,65 @@ def patch_util_platform_funcs(util: Any) -> None:
 
 
 def patch_usage_count(usage_count: Any) -> None:
-    usage_count.increase_counter = lambda *a, **kw: None
-    usage_count.get_count = lambda *a, **kw: 0
-    usage_count.leancloud_api = lambda *a, **kw: None
+    """恢复移动端统计上报：GA4 继续走 PC 的 increase_counter；LeanCloud 计数改用 REST API 实现，
+    避免引入 leancloud SDK 依赖的 gevent 等原生扩展（Android/iOS 不可用）。"""
+    import json
+
+    import requests
+
+    base_url = f"{usage_count.LEAN_CLOUD_SERVER_ADDR}/1.1/classes/CounterClass"
+    headers = {
+        "X-LC-Id": usage_count.LEAN_CLOUD_APP_ID,
+        "X-LC-Key": usage_count.LEAN_CLOUD_APP_KEY,
+        "Content-Type": "application/json",
+    }
+
+    def _get_or_create(name: str, time_period: str) -> dict:
+        where = json.dumps({"name": str(name), "time_period": str(time_period)}, ensure_ascii=False)
+        res = requests.get(base_url, params={"where": where, "limit": 1}, headers=headers, timeout=10)
+        res.raise_for_status()
+        results = res.json().get("results") or []
+        if results:
+            return results[0]
+        res = requests.post(
+            base_url,
+            json={"name": str(name), "time_period": str(time_period), "count": 0},
+            headers=headers,
+            timeout=10,
+        )
+        res.raise_for_status()
+        return res.json()
+
+    def _increase_sync(name: str) -> None:
+        try:
+            for time_period in usage_count.time_periods:
+                obj = _get_or_create(name, time_period)
+                object_id = str(obj.get("objectId") or "")
+                if not object_id:
+                    continue
+                requests.put(
+                    f"{base_url}/{object_id}",
+                    json={"count": {"__op": "Increment", "amount": 1}},
+                    headers=headers,
+                    timeout=10,
+                ).raise_for_status()
+        except Exception as e:
+            try:
+                from log import logger
+
+                logger.debug(f"report to lean cloud failed: {e}")
+            except Exception:
+                pass
+
+    def _get_count(name: str, time_period: str) -> int:
+        try:
+            obj = _get_or_create(name, time_period)
+            return int(obj.get("count", 0) or 0)
+        except Exception:
+            return 0
+
+    usage_count.increase_counter_sync_lean_cloud = _increase_sync
+    usage_count.get_count = _get_count
 
 
 def install_log_and_stdout_bridge() -> None:

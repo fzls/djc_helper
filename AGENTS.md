@@ -58,7 +58,7 @@
 - 完整检查见 `.github/workflows/pytest.yml` 和 `tox.ini`。`tox -e lint` 会按 `.pre-commit-config.yaml` 对全部跟踪文件运行钩子，可能自动改写文件。运行前后对照 Git 状态和差异，避免混入无关修改。
 - 移动端 Python 开发环境在 `mobile_app/python/.venv_mobile`（依赖见 `requirements_mobile.txt`、`pyproject.toml`；serious_python 6.2.0 + Python 3.12.16，注意 pycryptodome 需 3.23.0 等有移动 wheel 的版本）。Flutter SDK 路径见 `mobile_app/flutter/android/local.properties` 的 `flutter.sdk`；国内环境构建需设置 `PUB_HOSTED_URL=https://pub.flutter-io.cn`、`FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn`，并复用 `~/.flet/cache/python-build/v3.12.16`、`~/.flet/cache/dart-bridge/v1.12.0`（`build_android.sh` 会自动检测）。
 - 移动端验证顺序：`cd mobile_app/flutter && flutter analyze && flutter test`；改 Python 适配层先 `python -m py_compile` 相关文件；需真机验证时用 `bash mobile_app/build/build_android.sh --release` 重打包并 `adb install -r`（同签名可保留数据）。`mobile_app/build/android_smoke_test.sh`、`ios_smoke_test.sh` 与 `mobile_app/flutter/integration_test/app_smoke_test.dart` 供模拟器/CI 冒烟，**CI 不跑真实账号登录与活动**；集成测试断言避免依赖会被滚出屏幕的首条日志。
-- 真机调试注意：release 包不可 debuggable（`run-as` 失效）；调试配置/凭据放仓库外临时文件（如 `D:/_dev/djc_mobile_config*.toml`），不要提交、不要粘进日志或提交记录；隐私要求账号密码/skey/cookie/配置不出设备，统计上报在移动端 hook 为 no-op。
+- 真机调试注意：release 包不可 debuggable（`run-as` 失效）；调试配置/凭据放仓库外临时文件（如 `D:/_dev/djc_mobile_config*.toml`），不要提交、不要粘进日志或提交记录；账号密码/skey/cookie/配置不出设备，但使用/付费统计按 PC 口径上报（GA4 走 PC `usage_count.increase_counter`，LeanCloud 计数由 `platform.patch_usage_count` 用 REST API 实现以避免引入 leancloud/gevent 移动端不可用依赖）；`_run_accounts` 调用 `try_report_usage_info`、`try_report_pay_info`、`run/begin`/`run/end`/耗时统计，`run_forever` 上报 `open_by=mobile`；调整隐私策略时需同步这些位置。
 
 ## 文档与发布
 

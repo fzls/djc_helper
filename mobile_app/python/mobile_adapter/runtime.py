@@ -1025,6 +1025,32 @@ def _run_post_steps(compat_cfg, buy_info) -> None:
                 _bridge_log("WARN", f"展示集卡剩余信息失败: {e}")
 
 
+def _report_page_view(name: str) -> None:
+    try:
+        import ga
+        from usage_count import increase_counter
+
+        increase_counter(name=name, ga_type=ga.GA_REPORT_TYPE_PAGE_VIEW)
+    except Exception:
+        pass
+
+
+def _report_multiprocessing_usage(cfg) -> None:
+    try:
+        from multiprocessing import cpu_count
+
+        from usage_count import increase_counter
+
+        increase_counter(ga_category="enable_multiprocessing", name=cfg.common.enable_multiprocessing)
+        increase_counter(ga_category="enable_super_fast_mode", name=cfg.common.enable_super_fast_mode)
+        if cfg.common.enable_multiprocessing:
+            increase_counter(ga_category="cpu_count", name=cpu_count())
+            increase_counter(ga_category="raw_pool_size", name=cfg.common.multiprocessing_pool_size)
+            increase_counter(ga_category="final_pool_size", name=cfg.get_pool_size())
+    except Exception:
+        pass
+
+
 def _run_accounts(params: dict | None = None) -> dict:
     import config as config_mod
     import djc_helper  # noqa: F401
@@ -1034,12 +1060,18 @@ def _run_accounts(params: dict | None = None) -> dict:
     from util import uin2qq
 
     params = params or {}
+    run_started_at = datetime.datetime.now()
+    _report_page_view("run/begin")
     config_mod.load_config(reset_before_load=True)
     cfg = config_mod.config()
     _run_startup_chores(cfg)
     accounts = _select_accounts(cfg, params)
     if not accounts:
         return {"ok": False, "message": "没有有效账号，请先在配置界面添加账号并登录"}
+    try:
+        main_def.try_report_usage_info(cfg)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"上报使用信息失败: {e}")
     _show_startup_prompts_async(cfg.common)
 
     # 1) 启动预检：登录态、pskey/skey 过期校验、绑定角色、重复 QQ 检测（共享一块 WebView，登录锁内部串行）
@@ -1111,6 +1143,10 @@ def _run_accounts(params: dict | None = None) -> dict:
     except Exception as e:
         _bridge_log("WARN", f"付费信息查询失败，按未付费继续: {e}")
         buy_info = BuyInfo()
+    try:
+        main_def.try_report_pay_info(cfg, buy_info)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"上报付费信息失败: {e}")
 
     compat_cfg = _make_compat_cfg(cfg, ready_accounts)
 
@@ -1151,6 +1187,7 @@ def _run_accounts(params: dict | None = None) -> dict:
         pool_size = cfg.get_pool_size()
     else:
         pool_size = 0
+    _report_multiprocessing_usage(cfg)
     run_results = []
     if not enable_mp or pool_size <= 1:
         for a in ready_accounts:
@@ -1177,6 +1214,14 @@ def _run_accounts(params: dict | None = None) -> dict:
         _run_post_steps(compat_cfg, buy_info)
 
     ok_accounts = sum(1 for r in results if r.get("ok"))
+    _report_page_view("run/end")
+    try:
+        from usage_count import increase_counter
+
+        total_minutes = int((datetime.datetime.now() - run_started_at).total_seconds()) // 60
+        increase_counter(ga_category="run_used_time_minutes", name=total_minutes)
+    except Exception:
+        pass
     return {
         "ok": True,
         "account_count": len(ready_accounts),
@@ -1975,4 +2020,10 @@ def run_forever() -> None:
     port = bridge.start_command_server()
     bridge.notify_ready(port)
     call("runtime.log", {"level": "INFO", "text": f"Python 运行时就绪，命令端口 {port}"}, timeout=10)
+    try:
+        from usage_count import increase_counter
+
+        increase_counter(ga_category="open_by", name="mobile", ga_misc_params={"dr": "mobile"})
+    except Exception:
+        pass
     bridge.wait_forever()

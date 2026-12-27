@@ -291,7 +291,7 @@ flutter build appbundle    # 分发
   - 后台拉起界面的系统限制：Android 14+ 默认拦截后台通过 PendingIntent 启动 Activity（logcat：`Background activity launch blocked`），需同时满足系统豁免条件；清单已声明 `SYSTEM_ALERT_WINDOW`，用户授予「显示在其他应用上层」后由系统以 `BAL_ALLOW_SAW_PERMISSION` 允许定时闹钟从后台/息屏拉起 `MainActivity`。
   - 每次启动 App 以及定时触发后都会重新计算并注册下一次闹钟（一次性闹钟重排）；`BootReceiver` 监听 `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` / `TIME_SET` / `TIMEZONE_CHANGED` 仅重新注册定时，不做开机自启运行。
   - 权限引导：通知权限、精确闹钟权限、忽略电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`）、显示在其他应用上层（`Settings.canDrawOverlays` / `ACTION_MANAGE_OVERLAY_PERMISSION`）及「后台运行权限设置」入口（打开系统应用详情页，失败回退 MIUI 权限编辑页）。
-- **隐私与配置读写**：`allowBackup=false` + `dataExtractionRules` / `fullBackupContent` 排除敏感数据；日志转发去除 ANSI 转义并脱敏敏感字段；三类写路径由 `bootstrap` 安装 `db_lock.install_db_locks`（DBInterface 原子写+锁、`util.with_cache` 锁外网络/锁内合并、`urls.py` 直接写替换为原子临时文件+`os.replace`）。
+- **隐私与配置读写**：`allowBackup=false` + `dataExtractionRules` / `fullBackupContent` 排除敏感数据；日志转发去除 ANSI 转义并脱敏敏感字段；三类写路径由 `bootstrap` 安装 `db_lock.install_db_locks`（DBInterface 原子写+锁、`util.with_cache` 锁外网络/锁内合并、`urls.py` 直接写替换为原子临时文件+`os.replace`）。使用/付费统计按 PC 口径上报：`patch_usage_count` 保留 PC `increase_counter`（GA4/GA4 v4）并用 REST API 实现 LeanCloud CounterClass 读写（避免引入 leancloud SDK 的 gevent 等移动端不可用依赖）；`_run_accounts` 上报 `try_report_usage_info`/`try_report_pay_info`/`run/begin`/`run/end`/耗时/并发配置，`run_forever` 上报 `open_by=mobile`。
 
 ### 14.2 真机与离线验证记录（Xiaomi 15 Ultra / Android 17 / arm64-v8a）
 

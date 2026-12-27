@@ -538,7 +538,8 @@ class _PayTabState extends State<PayTab> {
             ],
           ),
         ),
-        SectionCard(
+        if (cardSectionVisible)
+          SectionCard(
           title: '购买卡密',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -601,7 +602,10 @@ class _PayTabState extends State<PayTab> {
             margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: SelectableText(_dlcInfo, style: const TextStyle(color: Colors.blueGrey)),
+              child: SelectableText(
+                _dlcInfo,
+                style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
             ),
           ),
         if (_monthlyPayInfo.isNotEmpty)
@@ -609,7 +613,10 @@ class _PayTabState extends State<PayTab> {
             margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: SelectableText(_monthlyPayInfo, style: const TextStyle(color: Colors.teal)),
+              child: SelectableText(
+                _monthlyPayInfo,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              ),
             ),
           ),
       ],

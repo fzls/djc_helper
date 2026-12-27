@@ -2,6 +2,7 @@
 
 从 config_ui.py 抽出，保持行为一致。
 """
+
 from __future__ import annotations
 
 import functools
@@ -76,9 +77,7 @@ def fill_default_djc_exchange_items(cfg: AccountConfig):
             for iGoodsId, sGoodsName in default_item_info["items"]:
                 if item.iGoodsId == iGoodsId:
                     deprecated = True
-                    logger.warning(
-                        color("bold_yellow") + f"道聚城道具 {sGoodsName} {iGoodsId} 已废弃，将从配置中移除"
-                    )
+                    logger.warning(color("bold_yellow") + f"道聚城道具 {sGoodsName} {iGoodsId} 已废弃，将从配置中移除")
                     break
 
         if not deprecated:
@@ -286,9 +285,7 @@ def _sort_xinyue_exchange_items(cfg: AccountConfig, default_items: list[tuple[in
             return 1
         else:
             # 两者都未配置兑换次数，则按照默认配置的顺序（若其中一个不在其中，如设置了周常月常那几个，则对应条目排在后面（也就是给一个很大的值9999））
-            return default_flow_id_to_index.get(left.iFlowId, 9999) - default_flow_id_to_index.get(
-                right.iFlowId, 9999
-            )
+            return default_flow_id_to_index.get(left.iFlowId, 9999) - default_flow_id_to_index.get(right.iFlowId, 9999)
 
     cfg.xinyue_operations_v2.sort(key=functools.cmp_to_key(cmp_func))
 

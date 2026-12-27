@@ -4,6 +4,7 @@
 再由原生 CookieManager 采集 Cookie 填入 LoginResult。
 本模块顶层不 import 任何业务模块，避免 bootstrap 注入时机问题。
 """
+
 from __future__ import annotations
 
 import base64
@@ -14,8 +15,8 @@ from urllib.parse import quote_plus
 
 from data_struct import ConfigInterface
 
-from .browser import MobileBrowser
 from .bridge import call
+from .browser import MobileBrowser
 
 # 多账号并发时共享同一块 WebView / CookieManager，登录流程必须全局串行
 _LOGIN_LOCK = threading.RLock()
@@ -157,8 +158,7 @@ XINYUE_OAUTH_URL = (
 JINGGAI_OAUTH_APPID = "101491592"
 _JINGGAI_S_URL_B64 = base64.b64encode(LOGIN_URL_TABLE["jinggai"][2].encode("utf-8")).decode("ascii")
 _JINGGAI_INNER_REDIRECT_URI = (
-    f"https://milo.qq.com/comm-htdocs/login/qc_redirect.html?appid={JINGGAI_OAUTH_APPID}"
-    f"&s_url={_JINGGAI_S_URL_B64}"
+    f"https://milo.qq.com/comm-htdocs/login/qc_redirect.html?appid={JINGGAI_OAUTH_APPID}" f"&s_url={_JINGGAI_S_URL_B64}"
 )
 JINGGAI_OAUTH_REDIRECT_URI = (
     _JINGGAI_INNER_REDIRECT_URI
@@ -174,10 +174,7 @@ JINGGAI_OAUTH_URL = (
 
 # 爱玩页面登录使用 QQ Connect OAuth（来自 login-qt.htm 点击「QQ登录」的实际跳转）
 IWAN_OAUTH_APPID = "101489622"
-IWAN_OAUTH_REDIRECT_URI = (
-    "https://iwan.qq.com/login/qqcallback?ru="
-    + quote_plus("https://iwan.qq.com/g/gift")
-)
+IWAN_OAUTH_REDIRECT_URI = "https://iwan.qq.com/login/qqcallback?ru=" + quote_plus("https://iwan.qq.com/g/gift")
 IWAN_OAUTH_URL = (
     "https://graph.qq.com/oauth2.0/authorize?response_type=code"
     f"&client_id={IWAN_OAUTH_APPID}"
@@ -187,9 +184,9 @@ IWAN_OAUTH_URL = (
 
 # 超享玩活动页登录使用 QQ Connect OAuth（appid=101813972，来自活动页 #ptLoginBtn 跳转的 graph authorize 参数）
 SUPERCORE_OAUTH_APPID = "101813972"
-_SUPERCORE_S_URL_B64 = base64.urlsafe_b64encode(
-    LOGIN_URL_TABLE["supercore"][2].encode("utf-8")
-).decode("ascii").rstrip("=")
+_SUPERCORE_S_URL_B64 = (
+    base64.urlsafe_b64encode(LOGIN_URL_TABLE["supercore"][2].encode("utf-8")).decode("ascii").rstrip("=")
+)
 _SUPERCORE_INNER_REDIRECT_URI = (
     f"https://supercore.qq.com/comm-htdocs/login/qc_redirect.html"
     f"?appid={SUPERCORE_OAUTH_APPID}&s_url={_SUPERCORE_S_URL_B64}"
@@ -556,7 +553,9 @@ class QQLogin:
                 self._log(f"道聚城 requests 换取异常: {e}")
 
         try:
-            self._log(f"道聚城 code 换取结果: iRet={data.get('iRet')} keys={list(data.keys())} msg={str(data.get('sMsg') or data.get('msg') or '')[:80]}")
+            self._log(
+                f"道聚城 code 换取结果: iRet={data.get('iRet')} keys={list(data.keys())} msg={str(data.get('sMsg') or data.get('msg') or '')[:80]}"
+            )
             openid = str(data.get("openid") or data.get("openId") or "")
             token = str(data.get("access_token") or data.get("accessToken") or "")
             if not openid:
@@ -1074,7 +1073,9 @@ class QQLogin:
                     if lr.skey and self.account and self.account.isdigit() and self.account != "123456789":
                         actual_qq = str(lr.uin)[1:].lstrip("0") if str(lr.uin).startswith("o") else str(lr.uin)
                         if actual_qq and actual_qq != self.account:
-                            self._log(f"一键登录得到的QQ({actual_qq})与配置QQ({self.account})不一致，放弃一键登录并回退账密")
+                            self._log(
+                                f"一键登录得到的QQ({actual_qq})与配置QQ({self.account})不一致，放弃一键登录并回退账密"
+                            )
                             lr = LoginResult()
                     if not lr.skey:
                         self._log("一键登录未完成，回退到账密登录")
@@ -1107,7 +1108,9 @@ class QQLogin:
                     hint = ""
                     if '"cap":true' in info:
                         hint = "需要完成滑块/选图验证，请在下方页面操作"
-                    elif '"ver":true' in info or any(kw in info for kw in ("登录验证", "短信验证码", "请输入验证码", "进行登录验证")):
+                    elif '"ver":true' in info or any(
+                        kw in info for kw in ("登录验证", "短信验证码", "请输入验证码", "进行登录验证")
+                    ):
                         hint = "需要短信/安全验证，请在下方页面输入验证码并确定"
                     elif '"pwd":true' in info and '"u_in":true' in info and auto and lr.skey == "":
                         pass

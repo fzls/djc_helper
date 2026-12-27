@@ -6,6 +6,7 @@
 - selenium.common.exceptions（util.py 顶层导入）
 - pywin32 系列（util.py 函数内懒加载，兜底）
 """
+
 from __future__ import annotations
 
 import sys
@@ -42,7 +43,7 @@ def install_module_stubs() -> None:
     common.exceptions = exceptions
 
     # psutil（util.py:31）
-    psutil = _make_module(
+    _make_module(
         "psutil",
         NoSuchProcess=type("NoSuchProcess", (_StubException,), {}),
         AccessDenied=type("AccessDenied", (_StubException,), {}),
@@ -52,7 +53,7 @@ def install_module_stubs() -> None:
     )
 
     # leancloud（usage_count.py:7, :19）
-    leancloud = _make_module(
+    _make_module(
         "leancloud",
         init=lambda *a, **kw: None,
         Object=type("Object", (), {"extend": staticmethod(lambda name: object)}),

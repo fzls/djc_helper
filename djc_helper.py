@@ -699,8 +699,8 @@ class DjcHelper:
         return [
             ("小酱油周礼包和生日礼包", self.xiaojiangyou),
             ("WeGame活动", self.dnf_wegame),
-            ("助手限定活动_2", self.dnf_helper_limit_act_2), # 土罐的幸运金币
-            ("助手限定活动_3", self.dnf_helper_limit_act_3), # 米歇尔的审判
+            ("助手限定活动_2", self.dnf_helper_limit_act_2),  # 土罐的幸运金币
+            ("助手限定活动_3", self.dnf_helper_limit_act_3),  # 米歇尔的审判
             ("井盖杯强者之路", self.dnf_jinggai_stronger),
             ("DNF格斗大赛", self.dnf_pk),
             ("DNF心悦wpe", self.dnf_xinyue_wpe),
@@ -5117,7 +5117,6 @@ class DjcHelper:
             ("累积在线【每日任务】", "625791"),
             ("消耗疲劳【每日任务】", "625792"),
             ("参与1次命运的抉择【每日任务】", "625821"),
-
             ("通关深渊20次【每周任务】", "625822"),
             ("参与5次命运的抉择【每周任务】", "625823"),
         ]
@@ -5255,7 +5254,6 @@ class DjcHelper:
             open_url=get_act_url("DNF井盖杯决斗场"),
             show_once=True,
         )
-
 
     def check_dnf_jinggai_pk_ide(self, **extra_params):
         return self.ide_check_bind_account(
@@ -6882,7 +6880,9 @@ class DjcHelper:
         for gift_index, require_lottery_count in login_gifts_list:
             if jFinishedLotteryCount >= require_lottery_count:
                 self.dnf_luodiye_ide_op(
-                    f"[{gift_index}] 累积抽奖次数奖励 {require_lottery_count}次", "646571", sLevelKey=require_lottery_count
+                    f"[{gift_index}] 累积抽奖次数奖励 {require_lottery_count}次",
+                    "646571",
+                    sLevelKey=require_lottery_count,
                 )
                 time.sleep(3)
             else:
@@ -8678,7 +8678,6 @@ class DjcHelper:
             self.dnf_xinyue_wpe_op(f"{idx}/3 心悦专属大礼盒 抽奖", 505100)
             time.sleep(3)
 
-
         self.dnf_xinyue_wpe_op("抽取幸运勇士徽章", 505096)
         self.dnf_xinyue_wpe_op("领取幸运勇士礼", 505089)
 
@@ -9662,7 +9661,9 @@ class DjcHelper:
             if challengeTimes < need_times:
                 logger.warning(f"{reward_id} 挑战次数少于 {need_times} 跳过")
                 continue
-            self.dnf_helper_limit_act_2_op(f"挑战次数奖励 - {need_times}-{reward_id}", "pickUpCumReward", rewardId=reward_id)
+            self.dnf_helper_limit_act_2_op(
+                f"挑战次数奖励 - {need_times}-{reward_id}", "pickUpCumReward", rewardId=reward_id
+            )
 
         exchange_list = [
             (100000, "50QB", "luckybox_ex_100000_qb50"),
@@ -9796,7 +9797,9 @@ class DjcHelper:
                 continue
 
             if status == 0:
-                self.dnf_helper_limit_act_3_op(f"{task_info['title']} 完成任务 - {task_id}", "task/done", taskId=task_id)
+                self.dnf_helper_limit_act_3_op(
+                    f"{task_info['title']} 完成任务 - {task_id}", "task/done", taskId=task_id
+                )
                 time.sleep(3)
 
             self.dnf_helper_limit_act_3_op(
@@ -9856,7 +9859,9 @@ class DjcHelper:
                 logger.warning(f"累计登录 {required_days} 天尚未达成，跳过尝试后续天数")
                 break
             elif status == 1:
-                self.dnf_helper_limit_act_3_op(f"尝试领取累计登录 {required_days} 天奖励", "checkin/pickupTotalReward", value=required_days)
+                self.dnf_helper_limit_act_3_op(
+                    f"尝试领取累计登录 {required_days} 天奖励", "checkin/pickupTotalReward", value=required_days
+                )
                 time.sleep(3)
             elif status == 2:
                 logger.warning(f"累计登录 {required_days} 天已领取，跳过")
@@ -9873,7 +9878,9 @@ class DjcHelper:
             if status == 0:
                 logger.warning(f"{name} 需要签到 {cycle_days}/{required_days} 天尚未达成，跳过")
             elif status == 1:
-                self.dnf_helper_limit_act_3_op(f"{name} 尝试领取签到 {required_days} 天奖励", "checkin/pickupActiveCheckInReward", id=id)
+                self.dnf_helper_limit_act_3_op(
+                    f"{name} 尝试领取签到 {required_days} 天奖励", "checkin/pickupActiveCheckInReward", id=id
+                )
                 time.sleep(3)
             elif status == 2:
                 logger.warning(f"{name} 签到 {required_days} 天已领取，跳过")
@@ -11198,24 +11205,24 @@ class DjcHelper:
         self.check_dnf_dxl()
 
         for item_id in range_from_one(7):
-            self.dnf_dxl_op(f"编年史进度更新-{item_id}", "659577", itemid=item_id) # vrTCID
+            self.dnf_dxl_op(f"编年史进度更新-{item_id}", "659577", itemid=item_id)  # vrTCID
             time.sleep(3)
 
         for key in ["chronicle", "his1", "his2", "peo1", "peo2", "peo3"]:
-            self.dnf_dxl_op(f"参悟进度更新-{key}", "657928", sVolumeKey=key) # lg5IT9
+            self.dnf_dxl_op(f"参悟进度更新-{key}", "657928", sVolumeKey=key)  # lg5IT9
             time.sleep(3)
 
-        self.dnf_dxl_op("本命法宝测算", "659279", itemid = random.randint(1, 19)) # ekBfv3
+        self.dnf_dxl_op("本命法宝测算", "659279", itemid=random.randint(1, 19))  # ekBfv3
 
         rewards = [
-            {"key": 'base', "name": '初入仙途'},
-            {"key": 'three', "name": '参悟三卷'},
-            {"key": 'six', "name": '六卷参透'},
-            {"key": 'quiz', "name": '测一测本命法宝'},
+            {"key": "base", "name": "初入仙途"},
+            {"key": "three", "name": "参悟三卷"},
+            {"key": "six", "name": "六卷参透"},
+            {"key": "quiz", "name": "测一测本命法宝"},
         ]
         for reward in rewards:
             key, name = reward["key"], reward["name"]
-            self.dnf_dxl_op(f"修行奖励领取-{name}", "657936", sRewardKey=key) # 0wGMGP
+            self.dnf_dxl_op(f"修行奖励领取-{name}", "657936", sRewardKey=key)  # 0wGMGP
             time.sleep(3)
 
     def check_dnf_dxl(self, **extra_params):

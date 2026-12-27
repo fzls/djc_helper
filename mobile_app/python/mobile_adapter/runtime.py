@@ -1,12 +1,14 @@
 """移动端运行编排与 dart/HTTP 桥接命令处理。"""
+
 from __future__ import annotations
 
 import copy
 import json
 import os
 import threading
-import toml
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+import toml
 
 from .bridge import call, get_bridge
 from .platform import _atomic_write_text
@@ -967,6 +969,7 @@ def _check_qqs(qq: str, game_qqs: list[str], recommender_qq: str) -> str:
 
 def _pay_server_check() -> dict:
     import requests
+
     from server import get_pay_server_addr
     from version import now_version, ver_time
 
@@ -1021,6 +1024,7 @@ def cmd_pay_server_check(params: dict) -> dict:
 
 def cmd_pay_buy_by_card(params: dict) -> dict:
     import requests
+
     from server import get_pay_server_addr
 
     card = str(params.get("card") or "").strip()
@@ -1093,6 +1097,7 @@ def cmd_pay_buy_by_card(params: dict) -> dict:
 
 def cmd_pay_submit_order(params: dict) -> dict:
     import requests
+
     from server import get_pay_server_addr
 
     qq = str(params.get("qq") or "").strip()
@@ -1301,7 +1306,13 @@ def cmd_debug_login(params: dict) -> dict:
             "access_token_len": len(lr.common_access_token or ""),
             "vuserid_set": bool(lr.vuserid),
         }
-        return {"ok": bool(lr.skey), "account": acc.name, "login_mode": login_mode, "pt_mode": pt_mode, "summary": summary}
+        return {
+            "ok": bool(lr.skey),
+            "account": acc.name,
+            "login_mode": login_mode,
+            "pt_mode": pt_mode,
+            "summary": summary,
+        }
     except Exception as e:  # noqa: BLE001
         return {"ok": False, "error": repr(e)}
 

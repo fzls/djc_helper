@@ -1,4 +1,5 @@
 """平台函数替换、日志/stdout 转发与敏感信息脱敏。"""
+
 from __future__ import annotations
 
 import os
@@ -26,6 +27,7 @@ def _atomic_write_text(path: str, text: str, encoding: str = "utf-8") -> None:
                 os.remove(tmp)
             except OSError:
                 pass
+
 
 _SENSITIVE_PATTERNS = [
     re.compile(r"(?i)(skey|p_skey|apps_p_skey|password|access_token|qc_k)\s*[:=]\s*[^&;,}\s\"']+"),
@@ -119,15 +121,59 @@ class _BridgeStdout:
 
 
 def patch_util_platform_funcs(util: Any) -> None:
-    def message_box(msg: str, title: str = "", *args, **kwargs) -> None:
-        _emit_log("INFO", f"[{title}] {msg}")
+    def message_box(
+        msg: str,
+        title: str = "",
+        print_log: bool = True,
+        icon: Any = None,
+        open_url: str = "",
+        show_once: bool = False,
+        follow_flag_file: bool = True,
+        color_name: str = "bold_cyan",
+        open_image: str = "",
+        show_once_daily: bool = False,
+        use_qt_messagebox: bool = False,
+        call_from_async: bool = False,
+        show_once_monthly: bool = False,
+        show_once_weekly: bool = False,
+        do_not_show_message_box: bool = False,
+    ) -> None:
+        # 对齐 PC util.message_box 的弹窗规则：show_once/daily/weekly/monthly、.no_message_box 标记文件、do_not_show_message_box
+        log_message = f"{title}\n{msg}".replace("\n\n", "\n")
+        if open_url != "" and open_url not in log_message:
+            log_message = log_message + f"\n\n需打开的网页链接为：{open_url}"
+        if print_log:
+            _emit_log("WARNING", log_message)
+
+        show_message_box = True
+        if show_once or show_once_daily or show_once_weekly or show_once_monthly:
+            from first_run import is_daily_first_run, is_first_run, is_monthly_first_run, is_weekly_first_run
+
+            if show_once and not is_first_run(f"message_box_{title}"):
+                show_message_box = False
+            if show_once_daily and not is_daily_first_run(f"daily_message_box_{title}"):
+                show_message_box = False
+            if show_once_monthly and not is_monthly_first_run(f"monthly_message_box_{title}"):
+                show_message_box = False
+            if show_once_weekly and not is_weekly_first_run(f"weekly_message_box_{title}"):
+                show_message_box = False
+        if follow_flag_file and util.exists_flag_file(".no_message_box"):
+            show_message_box = False
+        if do_not_show_message_box:
+            show_message_box = False
+        if not show_message_box:
+            return
+
+        alert_text = str(msg)
+        if open_url != "" and open_url not in alert_text:
+            alert_text = alert_text + f"\n\n需打开的网页链接为：{open_url}"
         try:
-            call("ui.alert", {"title": title, "text": sanitize(str(msg))}, timeout=600)
+            call("ui.alert", {"title": title, "text": sanitize(alert_text)}, timeout=600)
         except Exception:
             pass
 
     def async_message_box(msg: str, title: str = "", *args, **kwargs) -> None:
-        message_box(msg, title)
+        message_box(msg, title, *args, **kwargs)
 
     def pause(*args, **kwargs) -> None:
         pass

@@ -8,12 +8,12 @@ serious_python 官方推荐 Dart 与内嵌 Python 通过 REST/socket/文件通�
 - Python -> Dart：call(method, params) 同步请求-响应；
 - Dart -> Python：POST {"method": "runtime.start", "params": {...}} 到 Python server。
 """
+
 from __future__ import annotations
 
 import json
 import os
 import threading
-import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable
@@ -48,7 +48,7 @@ class HostBridge:
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
+        except OSError as e:
             raise BridgeError(f"调用 Flutter 宿主 {method} 失败: {e}") from e
         if not data.get("ok"):
             raise BridgeError(f"Flutter 宿主 {method} 返回错误: {data.get('error')}")

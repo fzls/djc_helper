@@ -5,6 +5,7 @@
 起一个带随机 token 的临时局域网 HTTP 服务，二维码仅包含 ``djcconfig://host:port/token``。
 移动端解码后合并回默认完整配置，再走原有校验/补全/保存流程。
 """
+
 from __future__ import annotations
 
 import base64

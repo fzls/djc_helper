@@ -2,10 +2,10 @@
 
 用法：python mobile_app/build/sync_core.py
 """
+
 from __future__ import annotations
 
 import ast
-import os
 import shutil
 import sys
 from pathlib import Path

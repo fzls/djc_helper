@@ -39,7 +39,7 @@ from show_usage import (
 )
 from update import check_update_on_start, get_update_info
 from upload_lanzouyun import Uploader
-from urls import Urls, get_not_ams_act_desc
+from urls import get_not_ams_act_desc
 from usage_count import get_count, increase_counter
 from util import (
     MB_ICONINFORMATION,

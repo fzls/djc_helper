@@ -1,11 +1,14 @@
 """移动端 Python 启动引导：严格控制 stub / chdir / patch / 注入顺序。"""
+
 from __future__ import annotations
 
 import os
 import shutil
 import sys
 
-from . import db_lock, platform as mobile_platform, stubs
+from . import db_lock
+from . import platform as mobile_platform
+from . import stubs
 
 
 def _seed_config(user_data_dir: str) -> None:
@@ -40,7 +43,9 @@ def bootstrap() -> str:
     os.chdir(user_data_dir)
 
     # 2.5 复制 reference_data 到可写数据目录（game_info.py / config.py 按相对 cwd 读取）
-    src_ref = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_core", "utils", "reference_data")
+    src_ref = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_core", "utils", "reference_data"
+    )
     dst_ref = os.path.join(user_data_dir, "utils", "reference_data")
     if os.path.isdir(src_ref) and not os.path.isdir(dst_ref):
         shutil.copytree(src_ref, dst_ref)

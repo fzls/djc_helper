@@ -1,4 +1,5 @@
 """serious_python 内嵌 Python 入口。"""
+
 from __future__ import annotations
 
 import os

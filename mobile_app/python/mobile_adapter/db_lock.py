@@ -3,6 +3,7 @@
 由 bootstrap.install_db_locks() 正式安装。锁只包住读-改-写临界区，
 不包住网络请求，避免把 HTTP 活动并发串行化。
 """
+
 from __future__ import annotations
 
 import datetime
@@ -62,8 +63,6 @@ def _patch_db_interface(db_def: Any) -> None:
 
 
 def _patch_with_cache(util: Any) -> None:
-    original_with_cache = util.with_cache
-
     def safe_with_cache(
         cache_category,
         cache_key,

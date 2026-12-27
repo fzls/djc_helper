@@ -13,10 +13,7 @@ import requests
 
 import config_defaults
 import config_qr
-from activity_switches import (
-    act_category_to_act_desc_switch_list,
-    expired_act_category_to_act_desc_switch_list,
-)
+from activity_switches import act_category_to_act_desc_switch_list, expired_act_category_to_act_desc_switch_list
 from config import (
     AccountConfig,
     AccountInfoConfig,
@@ -540,7 +537,9 @@ class ConfigQrDialog(QDialog):
         info_label.setAlignment(Qt.AlignHCenter)
         layout.addWidget(info_label)
 
-        self.status_label = QLabel("等待手机扫描并拉取配置..." if server is not None else "配置数据已直接包含在二维码中")
+        self.status_label = QLabel(
+            "等待手机扫描并拉取配置..." if server is not None else "配置数据已直接包含在二维码中"
+        )
         self.status_label.setAlignment(Qt.AlignHCenter)
         self.status_label.setStyleSheet("color: DarkCyan;")
         layout.addWidget(self.status_label)

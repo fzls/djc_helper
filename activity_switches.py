@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """PC 配置工具与移动端 App 共用的活动开关分组表（无 Qt 依赖）。"""
 
 act_category_to_act_desc_switch_list = {

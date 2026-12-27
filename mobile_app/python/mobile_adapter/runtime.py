@@ -1267,7 +1267,7 @@ def cmd_debug_login(params: dict) -> dict:
     login_mode = str(params.get("login_mode") or acc.login_mode or "auto_login")
     pt_mode = str(params.get("pt_mode") or "normal")
     ql = mobile_qq.QQLogin(cfg.common, window_index=1)
-    ql.TRY_ONE_KEY = bool(params.get("one_key", True))
+    ql.TRY_ONE_KEY = bool(params.get("one_key", False))
     try:
         if login_mode == "qr_login":
             lr = ql.qr_login(pt_mode, name=acc.name, account=ai.account)

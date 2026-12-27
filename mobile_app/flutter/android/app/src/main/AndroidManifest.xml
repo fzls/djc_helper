@@ -45,6 +45,15 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="djcmobile"/>
             </intent-filter>
+            <!-- 部分 QQ 版本会忽略 schemacallback，改为用 https://ssl.ptlogin2.qq.com/jump 打开浏览器；本应用也接管该地址 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:host="ssl.ptlogin2.qq.com"/>
+                <data android:pathPrefix="/jump"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

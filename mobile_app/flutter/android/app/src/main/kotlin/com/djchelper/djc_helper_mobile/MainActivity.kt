@@ -133,7 +133,11 @@ class MainActivity : FlutterActivity() {
 
     private fun extractCallbackUrl(intent: Intent?): String? {
         val data = intent?.data ?: return null
-        return if (data.scheme == "djcmobile") data.toString() else null
+        if (data.scheme == "djcmobile") return data.toString()
+        if (data.scheme == "https" && data.host == "ssl.ptlogin2.qq.com" && (data.path ?: "").startsWith("/jump")) {
+            return data.toString()
+        }
+        return null
     }
 
     private fun hasNotificationPermission(): Boolean {

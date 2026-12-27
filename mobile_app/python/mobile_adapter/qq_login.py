@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import base64
 import json
 import threading
 import time
@@ -133,13 +134,57 @@ XINYUE_OAUTH_URL = (
     "&scope=get_user_info&state=STATE"
 )
 
-# 井盖杯挑战赛页面使用 QQ Connect OAuth（appid=101491592，来自活动页 main JS 的 Milo.loginByQQConnect）
+# 井盖杯挑战赛页面使用 QQ Connect OAuth（appid=101491592，来自活动页 milo 登录 SDK 实际拼装的嵌套回调）
 JINGGAI_OAUTH_APPID = "101491592"
-JINGGAI_OAUTH_REDIRECT_URI = "https://milo.qq.com/comm-htdocs/login/qc_redirect.html"
+_JINGGAI_S_URL_B64 = base64.b64encode(LOGIN_URL_TABLE["jinggai"][2].encode("utf-8")).decode("ascii")
+_JINGGAI_INNER_REDIRECT_URI = (
+    f"https://milo.qq.com/comm-htdocs/login/qc_redirect.html?appid={JINGGAI_OAUTH_APPID}"
+    f"&s_url={_JINGGAI_S_URL_B64}"
+)
+JINGGAI_OAUTH_REDIRECT_URI = (
+    _JINGGAI_INNER_REDIRECT_URI
+    + f"&parent_domain={quote_plus('https://dnf.qq.com')}"
+    + f"&redirect_uri={quote_plus(_JINGGAI_INNER_REDIRECT_URI)}"
+)
 JINGGAI_OAUTH_URL = (
     "https://graph.qq.com/oauth2.0/authorize?response_type=code"
     f"&client_id={JINGGAI_OAUTH_APPID}"
     f"&redirect_uri={quote_plus(JINGGAI_OAUTH_REDIRECT_URI)}"
+    "&scope=get_user_info&state=STATE"
+)
+
+# 爱玩页面登录使用 QQ Connect OAuth（来自 login-qt.htm 点击「QQ登录」的实际跳转）
+IWAN_OAUTH_APPID = "101489622"
+IWAN_OAUTH_REDIRECT_URI = (
+    "https://iwan.qq.com/login/qqcallback?ru="
+    + quote_plus("https://iwan.qq.com/g/gift")
+)
+IWAN_OAUTH_URL = (
+    "https://graph.qq.com/oauth2.0/authorize?response_type=code"
+    f"&client_id={IWAN_OAUTH_APPID}"
+    f"&redirect_uri={quote_plus(IWAN_OAUTH_REDIRECT_URI)}"
+    "&state=123"
+)
+
+# 超享玩活动页登录使用 QQ Connect OAuth（appid=101813972，来自活动页 #ptLoginBtn 跳转的 graph authorize 参数）
+SUPERCORE_OAUTH_APPID = "101813972"
+_SUPERCORE_S_URL_B64 = base64.urlsafe_b64encode(
+    LOGIN_URL_TABLE["supercore"][2].encode("utf-8")
+).decode("ascii").rstrip("=")
+_SUPERCORE_INNER_REDIRECT_URI = (
+    f"https://supercore.qq.com/comm-htdocs/login/qc_redirect.html"
+    f"?appid={SUPERCORE_OAUTH_APPID}&s_url={_SUPERCORE_S_URL_B64}"
+)
+SUPERCORE_OAUTH_REDIRECT_URI = (
+    f"https://supercore.qq.com/comm-htdocs/login/qc_redirect.html"
+    f"?appid={SUPERCORE_OAUTH_APPID}&s_url={_SUPERCORE_S_URL_B64}"
+    f"&parent_domain={quote_plus('https://act.supercore.qq.com')}"
+    f"&redirect_uri={quote_plus(_SUPERCORE_INNER_REDIRECT_URI)}"
+)
+SUPERCORE_OAUTH_URL = (
+    "https://graph.qq.com/oauth2.0/authorize?response_type=code"
+    f"&client_id={SUPERCORE_OAUTH_APPID}"
+    f"&redirect_uri={quote_plus(SUPERCORE_OAUTH_REDIRECT_URI)}"
     "&scope=get_user_info&state=STATE"
 )
 
@@ -154,6 +199,16 @@ OAUTH_LOGIN_CONFIGS = {
         "appid": JINGGAI_OAUTH_APPID,
         "redirect_uri": JINGGAI_OAUTH_REDIRECT_URI,
         "authorize_url": JINGGAI_OAUTH_URL,
+    },
+    "iwan": {
+        "appid": IWAN_OAUTH_APPID,
+        "redirect_uri": IWAN_OAUTH_REDIRECT_URI,
+        "authorize_url": IWAN_OAUTH_URL,
+    },
+    "supercore": {
+        "appid": SUPERCORE_OAUTH_APPID,
+        "redirect_uri": SUPERCORE_OAUTH_REDIRECT_URI,
+        "authorize_url": SUPERCORE_OAUTH_URL,
     },
 }
 
@@ -297,7 +352,7 @@ class QQLogin:
         if daid:
             p_url += f"&daid={daid}"
         p_url += f"&style={style}&pt_ua={pt_ua}&pt_browser=Chrome"
-        if third_aid:
+        if third_aid and third_aid != "0":
             p_url += f"&pt_3rd_aid={third_aid}"
 
         wtlogin_url = (
@@ -361,9 +416,12 @@ class QQLogin:
 
     LOGIN_STYLE = 35  # 移动端风格：二维码/快捷/密码同页（需手机 + 手机QQ）
     LOGIN_WAIT_SECONDS = 300
+    ONE_KEY_WAIT_SECONDS = 30
     # 一键登录（wtloginmqq:// + schemacallback=djcmobile://）：QQ 授权后由 MainActivity 回调 Flutter 载入 https 回调页；
     # 失败或未安装手机 QQ 时自动回退账密登录。
-    TRY_ONE_KEY = True
+    # 默认关闭：实测部分手机 QQ 版本会忽略 schemacallback，改用默认浏览器打开 https://ssl.ptlogin2.qq.com/jump，
+    # 导致无法自动回传登录态（仍可通过配置/调试参数 one_key=True 单独开启尝试）。
+    TRY_ONE_KEY = False
 
     def _hint(self, text: str) -> None:
         """在登录页顶部展示/清除醒目提示（验证码、短信验证等需要用户操作时）。"""
@@ -627,8 +685,17 @@ class QQLogin:
             self._log(f"心悦 code 换取结果解析异常: {e}")
         return lr
 
-    def _finish_jinggai_oauth(self, browser: MobileBrowser, lr: LoginResult) -> LoginResult:
-        """井盖杯 QQ Connect OAuth 收尾：等 qc_redirect 回调拿 code，换 openid/access_token（appid=101491592）。"""
+    def _finish_openid_oauth(
+        self,
+        browser: MobileBrowser,
+        lr: LoginResult,
+        appid: str,
+        redirect_uri: str,
+        field_names: tuple[str, ...],
+        label: str,
+        referer: str = "",
+    ) -> LoginResult:
+        """通用 QQ Connect OAuth 收尾：等 qc_redirect 回调拿 code，再换 openid/access_token。"""
         import re
         import time as _t
         from urllib.parse import parse_qs, urlparse
@@ -640,7 +707,9 @@ class QQLogin:
         url = ""
         while _t.time() < deadline:
             url = str(browser.current_url or "")
-            if "code=" in url and ("qc_redirect" in url or "milo.qq.com" in url):
+            if "code=" in url and (
+                "qc_redirect" in url or "milo.qq.com" in url or "iwan.qq.com" in url or "supercore.qq.com" in url
+            ):
                 break
             if (
                 "xui.ptlogin2" not in url
@@ -649,60 +718,56 @@ class QQLogin:
                 and _t.time() - last_action >= 3
             ):
                 res = self._click_authorize(browser)
-                self._log(f"井盖杯授权确认页处理: {res} | url={url[:120]}")
+                self._log(f"{label}授权确认页处理: {res} | url={url[:120]}")
                 last_action = _t.time()
             _t.sleep(1.0)
 
         qs = parse_qs(urlparse(url).query)
         code = (qs.get("code") or [""])[0]
         if not code:
-            self._log(f"井盖杯 OAuth 未拿到 code，当前 url={url[:160]}")
+            self._log(f"{label} OAuth 未拿到 code，当前 url={url[:160]}")
             return lr
-        self._log("井盖杯 OAuth 已拿到 code，开始换取 openid/access_token")
+        self._log(f"{label} OAuth 已拿到 code，开始换取 openid/access_token")
         data: dict = {}
         try:
             js = (
-                "(function(){var code=%s;window.__jgEx=null;window.jgQcCb=function(o){window.__jgEx=o;};"
+                "(function(){var code=%s;window.__djcOauthEx=null;window.djcOauthCb=function(o){window.__djcOauthEx=o;};"
                 "var s=document.createElement('script');"
                 "s.src='https://ams.game.qq.com/ams/userLoginSvr?a=qcCodeToOpenId&qc_code='+encodeURIComponent(code)"
-                "+'&appid=%s&redirect_uri='+encodeURIComponent(%s)+'&callback=jgQcCb&_='+Date.now();"
+                "+'&appid=%s&redirect_uri='+encodeURIComponent(%s)+'&callback=djcOauthCb&_='+Date.now();"
                 "document.body.appendChild(s);return 'jsonp_started';})()"
-                % (json.dumps(code), JINGGAI_OAUTH_APPID, json.dumps(JINGGAI_OAUTH_REDIRECT_URI))
+                % (json.dumps(code), json.dumps(appid), json.dumps(redirect_uri))
             )
-            self._log(f"井盖杯 JSONP 发起: {browser.eval_js(js)}")
+            self._log(f"{label} JSONP 发起: {browser.eval_js(js)}")
             deadline2 = _t.time() + 12
             while _t.time() < deadline2:
-                res = browser.eval_js("window.__jgEx ? JSON.stringify(window.__jgEx) : ''")
+                res = browser.eval_js("window.__djcOauthEx ? JSON.stringify(window.__djcOauthEx) : ''")
                 if res:
                     data = json.loads(str(res))
                     break
                 _t.sleep(0.5)
             if not data:
-                self._log("井盖杯 JSONP 换取超时，改用 requests 兜底")
+                self._log(f"{label} JSONP 换取超时，改用 requests 兜底")
         except Exception as e:  # noqa: BLE001
-            self._log(f"井盖杯 JSONP 换取异常: {e}")
+            self._log(f"{label} JSONP 换取异常: {e}")
 
         if not data:
             try:
+                headers = {"Referer": referer} if referer else None
                 r = requests.get(
                     "https://ams.game.qq.com/ams/userLoginSvr",
-                    params={
-                        "a": "qcCodeToOpenId",
-                        "qc_code": code,
-                        "appid": JINGGAI_OAUTH_APPID,
-                        "redirect_uri": JINGGAI_OAUTH_REDIRECT_URI,
-                    },
-                    headers={"Referer": "https://dnf.qq.com/"},
+                    params={"a": "qcCodeToOpenId", "qc_code": code, "appid": appid, "redirect_uri": redirect_uri},
+                    headers=headers,
                     timeout=15,
                 )
                 m = re.search(r"\{.*\}", r.text or "", re.S)
                 if m:
                     data = json.loads(m.group(0))
             except Exception as e:  # noqa: BLE001
-                self._log(f"井盖杯 requests 换取异常: {e}")
+                self._log(f"{label} requests 换取异常: {e}")
 
         try:
-            self._log(f"井盖杯 code 换取结果: iRet={data.get('iRet')} keys={list(data.keys())}")
+            self._log(f"{label} code 换取结果: iRet={data.get('iRet')} keys={list(data.keys())}")
             openid = str(data.get("openid") or data.get("openId") or "")
             token = str(data.get("access_token") or data.get("accessToken") or "")
             if not openid:
@@ -710,13 +775,149 @@ class QQLogin:
                 openid = str(inner.get("openid") or inner.get("openId") or "")
                 token = token or str(inner.get("access_token") or inner.get("accessToken") or "")
             if openid and token:
-                lr.common_openid = openid
-                lr.common_access_token = token
-                self._log(f"井盖杯 OAuth 成功: openid_len={len(openid)} token_len={len(token)}")
+                for field in field_names:
+                    setattr(lr, field, openid if field.endswith("openid") else token)
+                self._log(f"{label} OAuth 成功: openid_len={len(openid)} token_len={len(token)}")
             else:
-                self._log(f"井盖杯 code 换取未包含 openid/token: {str(data)[:160]}")
+                self._log(f"{label} code 换取未包含 openid/token: {str(data)[:160]}")
         except Exception as e:  # noqa: BLE001
-            self._log(f"井盖杯 code 换取结果解析异常: {e}")
+            self._log(f"{label} code 换取结果解析异常: {e}")
+        return lr
+
+    def _finish_jinggai_oauth(self, browser: MobileBrowser, lr: LoginResult) -> LoginResult:
+        """井盖杯 OAuth 收尾：等待 milo qc_redirect -> dnf qccallback 自行 codeToSession 并写入 openid/access_token。"""
+        import time as _t
+
+        deadline = _t.time() + 90
+        last_action = 0.0
+        last_log = 0.0
+        mappings = [("openid", "common_openid"), ("access_token", "common_access_token")]
+        cookie_urls = ("https://dnf.qq.com/", LOGIN_URL_TABLE["jinggai"][2])
+        while _t.time() < deadline:
+            url = str(browser.current_url or "")
+            if lr.common_openid and lr.common_access_token:
+                break
+            for cookie_url in cookie_urls:
+                self._collect_cookies_once(browser, lr, mappings, cookie_url=cookie_url)
+                if lr.common_openid and lr.common_access_token:
+                    break
+            if lr.common_openid and lr.common_access_token:
+                break
+            in_callback_chain = "qc_redirect" in url or "qccallback" in url or "milo.qq.com" in url
+            if (
+                not in_callback_chain
+                and "xui.ptlogin2" not in url
+                and "ptlogin2.qq.com" not in url
+                and "graph.qq.com" not in url
+                and "dnf.qq.com/cp/" not in url
+                and _t.time() - last_action >= 3
+            ):
+                res = self._click_authorize(browser)
+                self._log(f"井盖杯授权确认页处理: {res} | url={url[:120]}")
+                last_action = _t.time()
+            if _t.time() - last_log >= 5:
+                page_txt = ""
+                if in_callback_chain:
+                    try:
+                        page_txt = str(
+                            browser.eval_js(
+                                "(((document.querySelector('#m_error')||{}).innerText||'')+'|'+"
+                                "((document.body&&document.body.innerText)||'')).replace(/\\s+/g,' ').slice(0,120)"
+                            )
+                            or ""
+                        )
+                    except Exception:  # noqa: BLE001
+                        page_txt = ""
+                self._log(f"井盖杯 OAuth 等待回调写入登录态... url={url[:140]} txt={page_txt}")
+                last_log = _t.time()
+            _t.sleep(0.5)
+        if lr.common_openid and lr.common_access_token:
+            self._log(f"井盖杯 OAuth 成功: openid_len={len(lr.common_openid)} token_len={len(lr.common_access_token)}")
+        else:
+            self._log(f"井盖杯 OAuth 未拿到登录态，当前 url={str(browser.current_url or '')[:160]}")
+        return lr
+
+    def _finish_iwan_oauth(self, browser: MobileBrowser, lr: LoginResult) -> LoginResult:
+        """爱玩登录收尾：让 qqcallback 页面自行用 code 换取并写入 vqq_openid/vqq_access_token。"""
+        import time as _t
+
+        deadline = _t.time() + 75
+        last_log = 0.0
+        mappings = [("vqq_openid", "iwan_openid"), ("vqq_access_token", "iwan_access_token")]
+        while _t.time() < deadline:
+            url = str(browser.current_url or "")
+            if lr.iwan_openid and lr.iwan_access_token:
+                break
+            for cookie_url in ("https://iwan.qq.com/g/gift", "https://iwan.qq.com/"):
+                self._collect_cookies_once(browser, lr, mappings, cookie_url=cookie_url)
+                if lr.iwan_openid and lr.iwan_access_token:
+                    break
+            if lr.iwan_openid and lr.iwan_access_token:
+                break
+            if _t.time() - last_log >= 5:
+                self._log(f"爱玩 OAuth 等待回调写入登录态... url={url[:140]}")
+                last_log = _t.time()
+            _t.sleep(0.5)
+        if lr.iwan_openid and lr.iwan_access_token:
+            self._log(f"爱玩 OAuth 成功: openid_len={len(lr.iwan_openid)} token_len={len(lr.iwan_access_token)}")
+        else:
+            self._log(f"爱玩 OAuth 未拿到登录态，当前 url={str(browser.current_url or '')[:160]}")
+        return lr
+
+    def _finish_supercore_oauth(self, browser: MobileBrowser, lr: LoginResult) -> LoginResult:
+        """超享玩登录收尾：等待 qc_redirect -> qccallback 页面自行完成 codeToSession 并写入 openid/access_token。"""
+        import time as _t
+
+        deadline = _t.time() + 90
+        last_action = 0.0
+        last_log = 0.0
+        mappings = [("openid", "common_openid"), ("access_token", "common_access_token")]
+        while _t.time() < deadline:
+            url = str(browser.current_url or "")
+            if lr.common_openid and lr.common_access_token:
+                break
+            for cookie_url in ("https://act.supercore.qq.com/", "https://supercore.qq.com/"):
+                self._collect_cookies_once(browser, lr, mappings, cookie_url=cookie_url)
+                if lr.common_openid and lr.common_access_token:
+                    break
+            if lr.common_openid and lr.common_access_token:
+                break
+            in_callback_chain = (
+                "qc_redirect" in url
+                or "qccallback" in url
+                or "milo.qq.com" in url
+                or "act.supercore.qq.com/supercore" in url
+            )
+            if (
+                not in_callback_chain
+                and "xui.ptlogin2" not in url
+                and "ptlogin2.qq.com" not in url
+                and "graph.qq.com" not in url
+                and _t.time() - last_action >= 3
+            ):
+                res = self._click_authorize(browser)
+                self._log(f"超享玩授权确认页处理: {res} | url={url[:120]}")
+                last_action = _t.time()
+            if _t.time() - last_log >= 5:
+                page_txt = ""
+                if in_callback_chain:
+                    try:
+                        page_txt = str(
+                            browser.eval_js(
+                                "(((document.querySelector('#m_error')||{}).innerText||'')+'|'+"
+                                "((document.body&&document.body.innerText)||'')).replace(/\\s+/g,' ').slice(0,120)"
+                            )
+                            or ""
+                        )
+                    except Exception:  # noqa: BLE001
+                        page_txt = ""
+                self._log(f"超享玩 OAuth 等待回调写入登录态... url={url[:140]} txt={page_txt}")
+                last_log = _t.time()
+            _t.sleep(0.5)
+        if lr.common_openid and lr.common_access_token:
+            self._log(f"超享玩 OAuth 成功: openid_len={len(lr.common_openid)} token_len={len(lr.common_access_token)}")
+        else:
+            self._log(f"超享玩 OAuth 未拿到登录态，当前 url={str(browser.current_url or '')[:160]}")
         return lr
 
     def _read_cookie_map(self, browser: MobileBrowser, url: str = "") -> dict:
@@ -783,6 +984,18 @@ class QQLogin:
         with _LOGIN_LOCK:
             return self._do_login_locked(login_mode, auto)
 
+    def _prime_milo_login_state(self, browser: MobileBrowser, page_url: str, label: str) -> None:
+        """milo qccallback 会校验 qclogin_state Cookie，先打开活动页写入与授权 URL 一致的 state。"""
+        try:
+            browser.open(page_url, visible=False)
+            time.sleep(1.5)
+            res = browser.eval_js(
+                "(function(){document.cookie='qclogin_state=STATE; path=/'; return document.cookie;})()"
+            )
+            self._log(f"{label}预置 qclogin_state: {str(res)[:120]}")
+        except Exception as e:  # noqa: BLE001
+            self._log(f"{label}预置 qclogin_state 异常: {e}")
+
     def _do_login_locked(self, login_mode: str, auto: bool) -> LoginResult:
         oauth_cfg = OAUTH_LOGIN_CONFIGS.get(login_mode)
         if oauth_cfg is not None:
@@ -795,6 +1008,10 @@ class QQLogin:
         lr = LoginResult()
         self._hint("")
         try:
+            if login_mode == self.login_mode_supercore:
+                self._prime_milo_login_state(browser, LOGIN_URL_TABLE["supercore"][2], "超享玩")
+            elif login_mode == self.login_mode_jinggai:
+                self._prime_milo_login_state(browser, LOGIN_URL_TABLE["jinggai"][2], "井盖杯")
             browser.open(login_url, visible=True)
             time.sleep(2.0)
             self._log(f"{self.name} 登录页已打开: {self._page_info(browser)}")
@@ -811,8 +1028,8 @@ class QQLogin:
                 else:
                     self._log("一键登录尝试: disabled")
                 if one_key_status == "onekey_started":
-                    self._hint("请在手机 QQ 中确认授权登录（完成后自动继续）")
-                    one_key_deadline = time.time() + 90
+                    self._hint("请在手机 QQ 中确认授权登录（完成后自动继续）；若跳转到浏览器请返回本应用")
+                    one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
                     while time.time() < one_key_deadline:
                         ck = self._read_cookie_map(browser)
                         if ck.get("skey") and ck.get("uin"):
@@ -821,6 +1038,11 @@ class QQLogin:
                             self._log(f"一键登录成功（uin 尾号 {lr.uin[-4:]}）")
                             break
                         time.sleep(1.0)
+                    if lr.skey and self.account and self.account.isdigit() and self.account != "123456789":
+                        actual_qq = str(lr.uin)[1:].lstrip("0") if str(lr.uin).startswith("o") else str(lr.uin)
+                        if actual_qq and actual_qq != self.account:
+                            self._log(f"一键登录得到的QQ({actual_qq})与配置QQ({self.account})不一致，放弃一键登录并回退账密")
+                            lr = LoginResult()
                     if not lr.skey:
                         self._log("一键登录未完成，回退到账密登录")
                         self._hint("")
@@ -891,6 +1113,10 @@ class QQLogin:
                 return self._finish_xinyue_oauth(browser, lr)
             if login_mode == self.login_mode_jinggai:
                 return self._finish_jinggai_oauth(browser, lr)
+            if login_mode == self.login_mode_iwan:
+                return self._finish_iwan_oauth(browser, lr)
+            if login_mode == self.login_mode_supercore:
+                return self._finish_supercore_oauth(browser, lr)
             time.sleep(2.0)  # 等待跳转 s_url 落地并写入 p_skey
             self._collect_mode_cookies(browser, login_mode, lr)
             return lr

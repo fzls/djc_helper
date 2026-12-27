@@ -392,7 +392,19 @@ flutter build appbundle    # 分发
   - 两个新 job 均 `needs: build`（等 PC job 建好 Release 后再追加资产，避免并发创建 Release）；Release 上传步骤仅在 tag 触发时执行，手动触发只产出 artifact。
 - **`mobile_app_ci.yml`**（替换原 `ios_unsigned_build.yml`；push `workbuddy/mobile-feasibility` 且 `mobile_app/**` 或 workflow 变更、pull_request、手动触发）：
   - `flutter-test`（ubuntu-latest）：`flutter pub get` + `flutter analyze` + `flutter test`（纯 Dart/Widget 测试；修复失效模板 `test/widget_test.dart`，新增 ConfigPage 加载/标签/「保存并运行」回调等用例）；
-  - `android-build-smoke`（ubuntu-latest）：`build_android.sh --debug` → 校验 APK 含 x86_64/arm64-v8a `libpython3.12.so` → 上传 `djc_helper_mobile_android_debug` artifact → `reactivecircus/android-emulator-runner@v2`（x86_64 API 34，KVM）执行 `android_smoke_test.sh` 运行 `integration_test/app_smoke_test.dart`：启动 App → 等待「Python 就绪」→ 校验配置页/运行日志页 → 点击「保存并运行」校验 0 账号预期结果；
-  - `ios-unsigned-ipa`（macos-latest）：`build_ios.sh --unsigned-ipa` 并上传 `djc_helper_mobile_ios_unsigned` artifact；
-  - `ios-simulator-smoke`（macos-latest）：`ios_smoke_test.sh` 在 iOS Simulator 运行同一 `app_smoke_test.dart`（依赖 serious_python_darwin 的模拟器切片）。
+  - `android-build-smoke`（ubuntu-24.04 + Enable KVM）：`build_android.sh --debug` → 校验 APK 含 arm64-v8a/x86_64 `libpython3.12.so` → 上传 `djc_helper_mobile_android_debug` artifact → `reactivecircus/android-emulator-runner@v2`（x86_64 API 34，KVM）执行 `android_smoke_test.sh` 运行 `integration_test/app_smoke_test.dart`：启动 App → 等待「Python 就绪」→ 等待配置页加载（`共 0 个账号`）→ 校验标签与运行日志页 → 点击「保存并运行」校验无账号预期提示；
+  - `ios-unsigned-ipa`（macos-latest，单个 macOS job 顺序执行）：`build_ios.sh --unsigned-ipa` 并上传 `djc_helper_mobile_ios_unsigned` artifact → 再运行 `ios_smoke_test.sh` 在 iOS Simulator 跑同一 `app_smoke_test.dart`（原 `ios-simulator-smoke` job 已合并，降低 macOS runner 并发排队导致取消的概率）。
 - **不放进 CI 的验证**：真实账号登录（QQ 扫码/账密、人机验证、短信验证）、活动完整运行与领奖依赖腾讯接口与人工操作，不适合自动化；真机回归仍按 §15.2 方式在本地 Sideloadly 安装后人工验证。CI 冒烟只验证安装/启动/Python 运行时/配置页/「保存并运行」本地闭环（无账号预期提示），不访问业务接口、不携带真实配置。
+
+### 16.3 本地验证与 CI 实跑记录（2026-12-28）
+
+- **本地验证（Windows）**：`flutter analyze` 无问题、`flutter test` 2 个 Widget 用例通过；`build_android.sh --debug` 与 `--release` 均构建成功。release APK 为 60.4MB，`versionName=22.17.3`、`versionCode=22017003`，`apksigner verify` 通过；产物 `djc_helper_mobile.apk` 与 `DNF蚊子腿小助手_Android_v22.17.3_by风之凌殇.apk` 已生成（当前仍含 3 个 ABI，serious_python 插件自带多 ABI 预编译库）。
+- **release 签名**：本地运行 `generate_android_keystore.sh` 生成 `~/djc_helper_android_signing/djc_helper_release.jks`（仓库外，勿入库，务必备份）；四个 GitHub Actions secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`）已配置到仓库，`package.yml` 打 tag 时即可产出签名 APK。
+- **CI 实跑**（commit `b0623016`，run `52156285773`）：`flutter-test`、`android-build-smoke`（ubuntu-24.04 + KVM 模拟器跑通集成冒烟）、`ios-unsigned-ipa`（未签名 IPA 构建 + iOS 模拟器冒烟，经重跑后）均通过；`Lint And Test` 通过。
+- **CI 踩坑与修正**：
+  - `android-actions/setup-android@v3` 会尝试安装已下线的 `tools` 包导致失败 → 改用 runner 预装 `sdkmanager` 显式安装 platforms/build-tools/ndk/cmake；
+  - ubuntu-latest（26.04）无硬件加速导致模拟器拒绝 `-accel off` 启动 → `android-build-smoke` 固定 `ubuntu-24.04` 并加 Enable KVM 步骤；
+  - `macos-latest` 偶发排队 15 分钟被自动取消 → iOS 两个 job 合并为一个；仍被取消时对单个 job 重新运行即可；
+  - iOS `UNUserNotificationCenter.requestAuthorization` 弹窗会阻塞 `await` → 运行开始时的通知权限请求改为非阻塞；
+  - 集成测试修正：等待配置页加载完成（`共 0 个账号`）、日志页不再断言被懒加载滚出屏幕的首条日志；
+  - `analysis_options.yaml` 修正为合法 YAML；`ConfigPage` 的 `IndexedStack` 隐藏标签页加 `TickerMode(enabled:)`，避免隐藏页动画导致 `pumpAndSettle` 超时。

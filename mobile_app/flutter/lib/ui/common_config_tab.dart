@@ -163,6 +163,27 @@ class CommonConfigTab extends StatelessWidget {
                     .toList(),
                 onChanged: (v) => common['log_level'] = v ?? 'info',
               ),
+              ConfigNumberRow(
+                label: '日志目录最大允许大小（MiB）',
+                value: (common['max_logs_size'] as num?) ?? 1024,
+                min: 1,
+                onChanged: (v) => common['max_logs_size'] = v.toInt(),
+              ),
+              ConfigNumberRow(
+                label: '日志目录保留大小（MiB）',
+                value: (common['keep_logs_size'] as num?) ?? 512,
+                min: 0,
+                onChanged: (v) => common['keep_logs_size'] = v.toInt(),
+              ),
+              ConfigSwitchTile(
+                label: '禁用在检测到重复登录时清除全部账号登录状态',
+                subtitle: '默认关闭：检测到多个账号登录了同一个 QQ 时会清空全部登录缓存并中止运行；开启后仅提示并继续',
+                value: common['disable_clear_login_status_when_duplicate_login'] == true,
+                onChanged: (v) {
+                  common['disable_clear_login_status_when_duplicate_login'] = v;
+                  onChanged();
+                },
+              ),
               const Divider(),
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),

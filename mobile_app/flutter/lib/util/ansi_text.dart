@@ -1,42 +1,42 @@
 import 'package:flutter/material.dart';
 
-/// PC 控制台风格的 ANSI SGR 解析与配色（深色终端主题）。
+/// ANSI SGR 解析与配色（浅色日志页主题：保留语义色并保证在浅底上可读）。
 class AnsiPalette {
-  static const Color background = Color(0xFF0C0C0C);
-  static const Color foreground = Color(0xFFCCCCCC);
+  static const Color background = Color(0xFFF7F8FA);
+  static const Color foreground = Color(0xFF1F2328);
 
-  /// 30-37 / 40-47
+  /// 30-37 / 40-47（浅底适配后的深色版本）
   static const List<Color> standard = <Color>[
-    Color(0xFF0C0C0C), // 黑
-    Color(0xFFC50F1F), // 红
-    Color(0xFF13A10E), // 绿
-    Color(0xFFC19C00), // 黄
-    Color(0xFF0037DA), // 蓝
-    Color(0xFF881798), // 紫
-    Color(0xFF3A96DD), // 青
-    Color(0xFFCCCCCC), // 白
+    Color(0xFF24292F), // 黑
+    Color(0xFFCF222E), // 红
+    Color(0xFF116329), // 绿
+    Color(0xFF7D4E00), // 黄
+    Color(0xFF0550AE), // 蓝
+    Color(0xFF8250DF), // 紫
+    Color(0xFF1B7C83), // 青
+    Color(0xFF6E7781), // 白
   ];
 
-  /// 90-97 / 100-107
+  /// 90-97 / 100-107（高亮色在浅底上适当加深）
   static const List<Color> bright = <Color>[
-    Color(0xFF767676),
-    Color(0xFFE74856),
-    Color(0xFF16C60C),
-    Color(0xFFF9F1A5),
-    Color(0xFF3B78FF),
-    Color(0xFFB4009E),
-    Color(0xFF61D6D6),
-    Color(0xFFF2F2F2),
+    Color(0xFF57606A),
+    Color(0xFFA40E26),
+    Color(0xFF1A7F37),
+    Color(0xFF953800),
+    Color(0xFF0969DA),
+    Color(0xFFA475F9),
+    Color(0xFF3192A0),
+    Color(0xFF8C959F),
   ];
 
   static const Map<String, Color> levelColors = <String, Color>{
-    'DEBUG': Color(0xFF61D6D6),
-    'INFO': Color(0xFF16C60C),
-    'WARN': Color(0xFFF9F1A5),
-    'WARNING': Color(0xFFF9F1A5),
-    'ERROR': Color(0xFFE74856),
-    'CRITICAL': Color(0xFFE74856),
-    'PRINT': Color(0xFF9E9E9E),
+    'DEBUG': Color(0xFF1B7C83),
+    'INFO': Color(0xFF1A7F37),
+    'WARN': Color(0xFF9A6700),
+    'WARNING': Color(0xFF9A6700),
+    'ERROR': Color(0xFFCF222E),
+    'CRITICAL': Color(0xFFCF222E),
+    'PRINT': Color(0xFF6E7781),
   };
 }
 

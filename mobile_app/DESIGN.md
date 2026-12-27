@@ -2,7 +2,7 @@
 
 > v4.1 修订：第四轮审核已确认「方案文档层面通过，可进入 P0」。本版补齐 P0 门槛与不通过时的降级条件、运行入口配置一致性、敏感数据与系统备份防泄漏、闭包自检误报、selenium stub 层级、日志节流与首启契约。
 >
-> **落地状态（2026-12-27）**：第 1~11 节保留设计初期方案与取舍过程；最终实现范围（全功能配置/付费/其他功能、8 种登录模式、二维码导入、Android 前台服务/定时/自动更新等）、真机验证结果与已知限制以 **§14** 为准。
+> **落地状态（2026-12-27）**：第 1~11 节保留设计初期方案与取舍过程；最终实现范围（全功能配置/付费/其他功能、8 种登录模式、二维码导入、Android 前台服务/定时/自动更新等）、真机验证结果与已知限制以 **§14** 为准；iOS（P3）适配脚手架见 **§15**（待 macOS 环境验证）。
 
 ## 1. 目标与已确认决策
 
@@ -318,7 +318,7 @@ flutter build appbundle    # 分发
   - 待正式发布 Android 安装包资源后，补做真实下载 + 安装完成端到端回归。
 - **离线/桌面验证**：
   - 三类写路径在桌面隔离 `bootstrap()` 环境并发验证：`with_cache` 20 个并发 key 无丢失且 DB JSON 合法；`DBInterface.update` 40 次并发递增总计 40；`urls.open` 并发原子写最终内容完整、无 `.tmp` 残留。
-  - `update.check` 桌面联调成功返回当前/最新版本与网盘链接；`update.autoCheck` 无账号时跳过（`no_accounts`）；真机 APK 下载与系统安装器拉起尚未端到端验证（需远端存在对应 Android 安装包资源并授予「安装未知应用」权限）。
+  - `update.check` 桌面联调成功返回当前/最新版本与网盘链接，真机手动检查更新可用（GitHub 解析失败时回退 Gitee 版本号）；`update.autoCheck` 无账号时跳过（`no_accounts`）。真机自动更新验证见上方「自动更新链路」小节。
   - `sync_core.py` 闭包自检通过（40 个模块）。
 
 ### 14.3 遗留与后续
@@ -326,5 +326,27 @@ flutter build appbundle    # 分发
 1. 后台/息屏定时已按上述权限配置复测通过；其他国产 ROM 的后台权限引导后续按需补充。
 2. 设备当前使用最新 `config.toml.local`（仅启用大号与小号七号）并已完成 2/2 账号 10 活动全通过回归；后续如需回归全部账号，可在 `config.toml.local` 中重新启用后复测。
 3. 自动更新：已在真机验证 `update.autoCheck` 跳过逻辑、`update.downloadApk` 双源失败兜底文案、FileProvider 拉起系统安装器（`InstallPrepareAlertActivity`）；真实下载安装需在 alist/GitHub 发布 Android 安装包资源后复测。
-4. iOS 适配（WKWebView CookieManager、只读代码目录、后台限制等）。
+4. iOS 适配：已完成工程脚手架与平台隔离（见 §15），依赖打包、签名与 iPad 真机验证需在 macOS + Xcode 环境继续。
 5. 一键登录后续探索（若要让用户默认用于自动登录，需要处理 QQ 回调落到浏览器的问题或引导将本应用设为默认浏览器）。
+
+## 15. iOS（P3）适配脚手架（2026-12-27，待 macOS 验证）
+
+> 当前开发机为 Windows，无法运行 Xcode/CocoaPods 编译与 iOS 真机测试；本节记录已完成的代码/工程准备与待验证项。
+
+### 15.1 已完成
+
+- **工程脚手架**：通过 `flutter create --platforms=ios --org com.djchelper .` 在 `mobile_app/flutter/ios/` 生成 Runner 工程（Bundle ID `com.djchelper.djcHelperMobile`，`IPHONEOS_DEPLOYMENT_TARGET = 15.0`，满足 `serious_python` iOS 15.0 要求）；`.metadata` 增加 ios 平台记录，`analysis_options.yaml` 排除 `ios/**`。
+- **平台隔离（Dart）**：
+  - `python_runtime.dart`：iOS 使用 `getApplicationSupportDirectory()` 作为可写数据目录（不放 Documents，避免暴露在「文件」App）；Android 保持 `getApplicationDocumentsDirectory()`。
+  - `other_tab.dart`：iOS 隐藏「后台运行与定时」卡片，改为提示「iOS 受系统后台限制，暂不支持后台常驻与定时自动运行」；手动检查更新在 iOS 隐藏「下载并安装新版本」按钮（仅保留前往下载页面）。
+  - `auto_update.dart`：iOS 跳过启动/结束时的自动更新检查（APK 安装仅 Android 支持）。
+  - 其余登录 WebView、CookieManager（`flutter_inappwebview`）、二维码扫描（`mobile_scanner`）、配置/付费/公告等页面代码跨平台复用；无原生处理器的方法通道在 iOS 会走 Dart 侧兜底默认值。
+- **Info.plist**：`CFBundleDisplayName=DNF蚊子腿小助手`、`NSCameraUsageDescription`（二维码扫描）、`NSAppTransportSecurity.NSAllowsArbitraryLoads=true`、`LSApplicationQueriesSchemes`（mqq/mqqapi/mqqopensdkapi/mqqwpa/wtloginmqq/qq，供外部拉起 QQ）。
+- **构建脚本**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign`（或 `--ipa`）。
+
+### 15.2 待 macOS / Xcode 环境验证
+
+1. 首次 `flutter build ios` 的依赖集成（Swift Package Manager / CocoaPods 自动生成）与 `serious_python_darwin` 打包步骤（Python 3.12 stdlib、dart_bridge、`pycryptodome` 等 native wheel 的 iOS xcframework 是否可用）。
+2. 签名与侧载：免费 Apple ID 可用 Xcode 直接装真机（7 天有效）或 AltStore/SideStore；长期分发需付费开发者账号（TestFlight/Ad Hoc）。当前可先用 iPad mini 做调试安装验证。
+3. iPad 真机回归：登录（normal + 8 模式在 WKWebView/CookieManager 下的表现、验证码提示）、活动运行、配置读写、二维码扫码导入、公告/付费页。
+4. iOS 已知限制：无 Android 式后台常驻/定时/悬浮窗/APK 安装能力；`ui.alert` 等已非阻塞；息屏/切后台任务可能被系统挂起（P3 如需后台可评估 BGTaskScheduler，但无法长时间运行）。

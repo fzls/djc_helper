@@ -34,7 +34,9 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadScheduleState();
+    if (!Platform.isIOS) {
+      _loadScheduleState();
+    }
   }
 
   @override
@@ -290,7 +292,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
           actions: [
             TextButton(onPressed: () => Navigator.of(ctx).pop('cancel'), child: const Text('暂不更新')),
             TextButton(onPressed: () => Navigator.of(ctx).pop('manual'), child: const Text('前往下载页面')),
-            if (hasDlc)
+            if (hasDlc && !Platform.isIOS)
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop('auto'),
                 child: const Text('下载并安装新版本'),
@@ -618,7 +620,10 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
           padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
           child: Text('后台运行与定时', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
-        _buildScheduleCard(),
+        if (Platform.isIOS)
+          const InfoNote('iOS 受系统后台限制，暂不支持后台常驻与定时自动运行，请保持 App 在前台运行（息屏或切后台后任务可能被系统暂停）。')
+        else
+          _buildScheduleCard(),
         const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
@@ -627,7 +632,11 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         ListTile(
           leading: const Icon(Icons.system_update_outlined),
           title: const Text('检查更新'),
-          subtitle: const Text('已购自动更新DLC时可直接在 App 内下载并安装新版本；未购买时引导前往下载页面'),
+          subtitle: Text(
+            Platform.isIOS
+                ? '检查最新版本并前往下载页面手动更新'
+                : '已购自动更新DLC时可直接在 App 内下载并安装新版本；未购买时引导前往下载页面',
+          ),
           trailing: _checkingUpdate
               ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.chevron_right),

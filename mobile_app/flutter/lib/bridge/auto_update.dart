@@ -13,7 +13,9 @@ Map<String, dynamic> _asMap(dynamic value) {
 }
 
 /// App 启动/运行结束时检查自动更新：仅当购买了自动更新 DLC 且开启相关开关时下载 APK 并拉起安装器。
+/// iOS 不支持安装 APK，跳过自动下载（手动检查更新仍会引导到下载页面）。
 Future<void> runAutoUpdateCheck(PythonRuntime runtime, HostServer host, {required String trigger}) async {
+  if (Platform.isIOS) return;
   try {
     final res = _asMap(await runtime.call('update.autoCheck', {'trigger': trigger}));
     if (res['should_download'] != true) return;

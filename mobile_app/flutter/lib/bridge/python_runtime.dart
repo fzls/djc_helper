@@ -17,7 +17,13 @@ class PythonRuntime {
     _started = true;
     await host.start();
 
-    final appDir = await getApplicationDocumentsDirectory();
+    // iOS 沙盒的 Documents 可能暴露在「文件」App 中；改用 Application Support 保存配置/票据等敏感数据
+    final appDir = Platform.isIOS
+        ? await getApplicationSupportDirectory()
+        : await getApplicationDocumentsDirectory();
+    try {
+      await appDir.create(recursive: true);
+    } catch (_) {}
     host.logFilePath = '${appDir.path}/runtime_log.txt';
     try {
       await File(host.logFilePath).writeAsString('');

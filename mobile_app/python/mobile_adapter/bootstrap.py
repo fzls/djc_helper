@@ -15,6 +15,13 @@ def _seed_config(user_data_dir: str) -> None:
     target = os.path.join(user_data_dir, "config.toml")
     if os.path.isfile(target):
         return
+    # 本地配置缺失时，优先从最近一次保存前的自动备份恢复（config_backups 目录）
+    backup_dir = os.path.join(user_data_dir, "config_backups")
+    if os.path.isdir(backup_dir):
+        backups = sorted(f for f in os.listdir(backup_dir) if f.endswith(".toml"))
+        if backups:
+            shutil.copyfile(os.path.join(backup_dir, backups[-1]), target)
+            return
     template = os.environ.get("DJC_MOBILE_CONFIG_TEMPLATE", "")
     if template and os.path.isfile(template):
         shutil.copyfile(template, target)

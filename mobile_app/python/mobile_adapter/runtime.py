@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import copy
+import datetime
 import json
 import os
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -67,14 +69,29 @@ def _bridge_log(level: str, text: str, timeout: float = 15) -> None:
         pass
 
 
+def _has_saved_login(account) -> bool:
+    cache_file = os.path.join(".cached", f".saved_skey.{account.name}.json")
+    if not os.path.isfile(cache_file):
+        return False
+    try:
+        with open(cache_file, encoding="utf-8") as f:
+            cached = json.load(f)
+        return bool(str(cached.get("uin") or "") and str(cached.get("skey") or ""))
+    except Exception:
+        return False
+
+
 def _is_runnable_account(a) -> bool:
-    """启用（含安全模式/运行环境过滤）且已有登录态，或账密模式已填写账号密码（可触发自动登录）。"""
+    """启用（含安全模式/运行环境过滤）且已登录/有登录缓存，或可走扫码/账密登录流程。"""
     if not a.is_enabled():
         return False
     ai = a.account_info
-    if ai.has_login():
+    if ai.has_login() or _has_saved_login(a):
         return True
-    return a.login_mode == "auto_login" and bool(ai.account and ai.password)
+    if a.login_mode == a.login_mode_qr_login:
+        # 对齐 PC：未缓存登录态时仍可进入登录流程（扫码 / 点击头像 / 一键授权）
+        return True
+    return a.login_mode == a.login_mode_auto_login and bool(ai.account and ai.password)
 
 
 def _config_path() -> str:
@@ -283,6 +300,7 @@ def cmd_config_save(params: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         raise ValueError(f"配置无法序列化为 TOML: {e}") from e
 
+    _backup_config_before_save()
     _atomic_write_text(_config_path(), text)
 
     import config as config_mod
@@ -556,29 +574,38 @@ def _select_accounts(cfg, params: dict) -> list:
 
 
 def _ensure_login(account, common_cfg) -> tuple:
-    """确保账号有可用登录态：优先本地缓存 skey，否则按 login_mode 走一次移动端登录。"""
+    """确保账号有可用登录态，并执行 PC 启动预检（pskey、skey 过期校验、预取绑定角色）。"""
     import djc_helper
 
     if account.login_mode == account.login_mode_by_hand:
         # 不支持 by_hand，自动迁移为 qr_login
         account.login_mode = account.login_mode_qr_login
     helper = djc_helper.DjcHelper(account, common_cfg, None)
-    if account.account_info.has_login() and account.account_info.skey:
-        return True, "使用本地缓存的登录态"
     ai = account.account_info
-    if account.login_mode == account.login_mode_auto_login and not (ai.account and ai.password):
-        return False, "未登录且未配置账号密码"
-    call("runtime.log", {"level": "INFO", "text": f"[{account.name}] 尚未登录，开始移动端登录流程..."}, timeout=15)
+    login_msg = "使用本地缓存的登录态"
+    if not (ai.has_login() and ai.skey):
+        if account.login_mode == account.login_mode_auto_login and not (ai.account and ai.password):
+            return False, "未登录且未配置账号密码"
+        call("runtime.log", {"level": "INFO", "text": f"[{account.name}] 尚未登录，开始移动端登录流程..."}, timeout=15)
+        try:
+            if account.login_mode == account.login_mode_qr_login:
+                helper.update_skey_qr_login()
+            else:
+                helper.update_skey_auto_login()
+        except Exception as e:
+            return False, f"登录异常: {e!r}"
+        if not (ai.has_login() and ai.skey):
+            return False, "登录未完成（可能需要人工完成验证码或超时）"
+        login_msg = "登录成功"
+
+    # 对齐 PC check_all_skey_and_pskey：启动时预取 pskey、校验 skey 是否过期（过期则重新登录）、预取绑定角色
     try:
-        if account.login_mode == account.login_mode_qr_login:
-            helper.update_skey_qr_login()
-        else:
-            helper.update_skey_auto_login()
+        helper.fetch_pskey()
+        helper.check_skey_expired()
+        helper.get_bind_role_list(print_warning=False)
     except Exception as e:
-        return False, f"登录异常: {e!r}"
-    if account.account_info.has_login() and account.account_info.skey:
-        return True, "登录成功"
-    return False, "登录未完成（可能需要人工完成验证码或超时）"
+        return False, f"启动预检失败: {e!r}"
+    return True, login_msg
 
 
 def _run_one_account(account, common_cfg, buy_info) -> dict:
@@ -610,9 +637,333 @@ def _run_one_account(account, common_cfg, buy_info) -> dict:
     return out
 
 
+def _make_compat_cfg(cfg, accounts=None):
+    """供 PC main_def 辅助流程使用的配置副本：关闭多进程池分支并限定到本次实际可运行的账号。"""
+    compat = copy.copy(cfg)
+    compat.common = copy.deepcopy(cfg.common)
+    compat.common.enable_multiprocessing = False
+    compat.common.enable_super_fast_mode = False
+    compat.account_configs = list(accounts) if accounts is not None else list(cfg.account_configs)
+    return compat
+
+
+def _run_startup_chores(cfg) -> None:
+    """启动杂务：数据库版本迁移 + 日志目录清理（对齐 PC main.py 的启动/运行清理逻辑）。"""
+    try:
+        from db_def import try_migrate_db
+
+        try_migrate_db()
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"数据库迁移失败: {e}")
+    try:
+        from log import log_directory
+        from util import MiB, clean_dir_to_size
+
+        log_size = int(getattr(cfg.common, "max_logs_size", 1024)) * MiB
+        keep_size = int(getattr(cfg.common, "keep_logs_size", 512)) * MiB
+        clean_dir_to_size(log_directory, log_size, keep_size)
+        utils_log_dir = os.path.join("utils", log_directory)
+        if os.path.isdir(utils_log_dir):
+            clean_dir_to_size(utils_log_dir, log_size, keep_size)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"清理日志目录失败: {e}")
+
+
+def _backup_config_before_save() -> None:
+    path = _config_path()
+    if not os.path.isfile(path):
+        return
+    try:
+        backup_dir = os.path.join("config_backups")
+        os.makedirs(backup_dir, exist_ok=True)
+        stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        dst = os.path.join(backup_dir, f"config_{stamp}.toml")
+        if not os.path.exists(dst):
+            shutil.copyfile(path, dst)
+        backups = sorted(f for f in os.listdir(backup_dir) if f.endswith(".toml"))
+        for old in backups[:-10]:
+            try:
+                os.remove(os.path.join(backup_dir, old))
+            except OSError:
+                pass
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"备份配置失败: {e}")
+
+
+def _check_djc_role_binding(compat_cfg) -> None:
+    """移动端版 check_djc_role_binding：仅检查并提示，不阻塞等待用户按键。"""
+    import djc_helper
+    from util import async_message_box, show_head_line
+
+    try:
+        show_head_line("启动时检查各账号是否在道聚城绑定了dnf账号和任意手游账号")
+        not_binded = []
+        for idx, account in enumerate(compat_cfg.account_configs, start=1):
+            if not account.is_enabled():
+                continue
+            _bridge_log("WARN", f"------------检查第{idx}个账户({account.name}------------")
+            if getattr(account, "cannot_bind_dnf_v2", False):
+                async_message_box(
+                    (
+                        f"账号 {account.name} 目前配置为 【无法在道聚城绑定dnf】，将跳过检查dnf角色绑定流程。\n"
+                        "如果并未在道聚城绑定dnf角色，将无法完成自动绑定活动角色以及领取奖励；\n"
+                        "这个开关主要用于被风控不能注册dnf账号的小号（作为抽卡等活动的工具人）。"
+                    ),
+                    f"禁用道聚城绑定后果提示_{account.name}",
+                    show_once=True,
+                )
+            helper = djc_helper.DjcHelper(account, compat_cfg.common)
+            if not helper.check_djc_role_binding():
+                not_binded.append((account.name, account.qq()))
+        if not_binded:
+            lines = "\n".join(f"- {name}（QQ {qq}）" for name, qq in not_binded)
+            msg = (
+                "以下账号未在道聚城绑定【dnf】或【任意手游】角色：\n"
+                f"{lines}\n\n"
+                "请前往道聚城App绑定对应角色；若该账号不需要道聚城相关功能，可在账号配置中勾选【无法在道聚城绑定dnf】，"
+                "并将【完成礼包达人任务的手游名称】设为【无】，或在【角色绑定】中本地配置领奖角色。"
+            )
+            _bridge_log("WARN", msg)
+            async_message_box(msg, "道聚城绑定检查提醒")
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"道聚城绑定检查失败: {e}")
+
+
+def _show_startup_prompts_async(common_cfg) -> None:
+    """对齐 PC 启动时的公告弹窗、新版本内容提示与版本过旧提醒（后台线程，不阻塞运行）。"""
+
+    def _worker():
+        import util
+
+        try:
+            from notice import NoticeManager
+
+            manager = NoticeManager()
+            valid = [n for n in manager.notices if n.need_show()]
+            _bridge_log("INFO", f"发现 {len(valid)} 个新公告")
+            for i, notice in enumerate(valid):
+                util.message_box(
+                    notice.message,
+                    f"公告({i + 1}/{len(valid)}) - {notice.title}",
+                    open_url=notice.open_url,
+                    follow_flag_file=False,
+                )
+            _bridge_log("INFO", "所有需要展示的公告均已展示完毕")
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"展示公告失败: {e}")
+
+        try:
+            from first_run import is_first_run
+            from version import now_version
+
+            if is_first_run(f"print_update_message_v{now_version}"):
+                try:
+                    import update as update_mod
+
+                    ui = update_mod.get_update_info(common_cfg)
+                    util.message_box(
+                        f"新版本v{ui.latest_version}已更新完毕，具体更新内容展示如下，以供参考：\n{ui.update_message}",
+                        "新版本更新内容",
+                    )
+                except Exception as e:  # noqa: BLE001
+                    _bridge_log("WARN", f"新版本首次运行获取更新内容失败，请自行查看CHANGELOG.MD: {e}")
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"新版本内容提示失败: {e}")
+
+        try:
+            import update as update_mod
+            from first_run import is_weekly_first_run
+            from version import now_version, ver_time
+
+            days = update_mod.get_time_since_last_update().days
+            if days >= 45 and is_weekly_first_run(f"notify_manual_update_if_can_not_connect_github_v{now_version}"):
+                msg = (
+                    f"当前版本更新于{ver_time}，距今已有{days}天。\n"
+                    "如果是因为网络问题一直无法自动更新，可能已经有新版本，建议在群公告或网盘中确认是否有更新版本。\n"
+                    "如果网盘中没有更新版本，说明这段时间没有新活动或修复，可忽略本提示。"
+                )
+                _bridge_log("WARN", msg)
+                netdisk_link = str(getattr(common_cfg, "netdisk_link", ""))
+                util.message_box(msg, "当前版本似乎太老了，请按提示确认是否存在更新的版本", open_url=netdisk_link)
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"版本过旧提醒失败: {e}")
+
+    threading.Thread(target=_worker, daemon=True, name="djc-startup-prompts").start()
+
+
+def _show_pay_info_mobile(compat_cfg, buy_info) -> None:
+    """对齐 PC show_pay_info：重新查询付费信息、展示详情并在到期/即将到期时用移动端弹窗提示。"""
+    from first_run import is_daily_first_run, is_weekly_first_run
+    from main_def import get_user_buy_info, show_buy_info
+    from util import message_box
+
+    latest_buy = buy_info
+    try:
+        latest_buy = get_user_buy_info(compat_cfg.get_qq_accounts())
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"运行结束查询付费信息失败: {e}")
+    try:
+        show_buy_info(latest_buy, compat_cfg, need_show_message_box=False)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示付费信息失败: {e}")
+    try:
+        expired = not latest_buy.is_active()
+        will_expired_soon = latest_buy.will_expire_in_days(compat_cfg.common.notify_pay_expired_in_days)
+        if (expired and is_weekly_first_run("show_buy_info_expired")) or (
+            will_expired_soon and is_daily_first_run("show_buy_info_will_expired_soon")
+        ):
+            if expired:
+                ctx = f"账号{latest_buy.qq}的付费内容已到期，到期时间点为{latest_buy.expire_at}。"
+            else:
+                rt = latest_buy.remaining_time()
+                ctx = f"按月付费即将在{rt.days}天后过期（{latest_buy.expire_at}）。"
+            msg = (
+                f"{ctx}\n"
+                "2021-02-06之后添加的短期付费活动在未付费期间会被跳过。\n"
+                "如需继续使用付费活动，可查看「付费指引」进行续费；无需付费功能可忽略本提示。"
+            )
+            message_box(msg, "付费提示", open_url=_EXTERNAL_LINKS.get("payGuide", ""))
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"付费到期提示失败: {e}")
+
+
+def _run_accounts_task_parallel(ready_accounts, common_cfg, buy_info, max_workers: int) -> list:
+    """活动级并行：把每个 (账号, 活动) 作为独立任务提交到线程池（对应 PC 超快速模式）。"""
+    import djc_helper
+    import main_def
+
+    result_map = {
+        a.name: {"account": a.name, "ok": True, "activities": [], "stopped": False} for a in ready_accounts
+    }
+    result_lock = threading.Lock()
+
+    probe_acc = copy.deepcopy(ready_accounts[0])
+    probe_buy = copy.deepcopy(buy_info)
+    probe_helper = djc_helper.DjcHelper(probe_acc, copy.deepcopy(common_cfg), probe_buy)
+    act_defs = [(name, func.__name__) for name, func in probe_helper.get_activity_funcs_to_run(probe_buy)]
+    _bridge_log(
+        "INFO",
+        f"活动级并发运行：{len(ready_accounts)} 个账号 × {len(act_defs)} 个活动，线程池大小 {max_workers}",
+    )
+    for a in ready_accounts:
+        _bridge_log("INFO", f"[{a.name}] 待运行活动 {len(act_defs)} 个")
+
+    tasks = []
+    for a in ready_accounts:
+        for idx, (act_name, act_func_name) in enumerate(act_defs):
+            tasks.append(
+                (
+                    a.name,
+                    copy.deepcopy(a),
+                    copy.deepcopy(common_cfg),
+                    copy.deepcopy(buy_info),
+                    act_name,
+                    act_func_name,
+                    idx,
+                )
+            )
+
+    def _run_task(account_name, acc, common, buy, act_name, act_func_name, idx):
+        entry = {"act": act_name, "ok": True, "_idx": idx}
+        if _STOP_EVENT.is_set():
+            entry.update({"ok": False, "skipped": True, "error": "已停止"})
+            with result_lock:
+                res = result_map[account_name]
+                res["stopped"] = True
+                res["activities"].append(entry)
+            return
+        _bridge_log("INFO", f"[{account_name}] 开始活动: {act_name}")
+        try:
+            djc_helper.run_act(acc, common, buy, act_name, act_func_name)
+        except Exception as e:  # noqa: BLE001
+            entry.update({"ok": False, "error": str(e)})
+            _bridge_log("ERROR", f"[{account_name}] 活动 {act_name} 失败: {e}")
+        with result_lock:
+            result_map[account_name]["activities"].append(entry)
+
+    with ThreadPoolExecutor(max_workers=max(1, max_workers), thread_name_prefix="djc-task") as pool:
+        futs = [
+            pool.submit(_run_task, name, acc, common, buy, act_name, act_func_name, idx)
+            for name, acc, common, buy, act_name, act_func_name, idx in tasks
+        ]
+        for fut in as_completed(futs):
+            try:
+                fut.result()
+            except Exception as e:  # noqa: BLE001
+                _bridge_log("ERROR", f"并发任务异常: {e}")
+
+    results = []
+    for a in ready_accounts:
+        res = result_map[a.name]
+        res["activities"].sort(key=lambda item: item.get("_idx", 0))
+        for item in res["activities"]:
+            item.pop("_idx", None)
+        res["ok"] = all(x["ok"] for x in res["activities"]) if res["activities"] else True
+        results.append(res)
+    return results
+
+
+def _run_post_steps(compat_cfg, buy_info) -> None:
+    """全部账号运行完成后的 PC 对齐流程：编年史补领、心悦组队领奖、集卡赠送/展示、概览与付费提示。"""
+    import djc_helper
+    import main_def
+
+    if not _STOP_EVENT.is_set():
+        if getattr(compat_cfg.common, "try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once", False):
+            try:
+                main_def.try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once(compat_cfg, buy_info)
+            except Exception as e:  # noqa: BLE001
+                _bridge_log("WARN", f"全部账号运行后再次领取编年史奖励失败: {e}")
+
+        try:
+            main_def.try_take_xinyue_team_award(compat_cfg, buy_info)
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"领取心悦组队奖励失败: {e}")
+
+        ark_enabled = False
+        try:
+            ark_enabled = bool(djc_helper.is_ark_lottery_enabled())
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"判断集卡活动是否启用失败: {e}")
+
+        if ark_enabled:
+            try:
+                main_def.auto_send_cards(compat_cfg)
+            except Exception as e:  # noqa: BLE001
+                _bridge_log("WARN", f"自动赠送卡片失败: {e}")
+
+        try:
+            main_def.show_extra_infos(compat_cfg)
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"展示额外信息失败: {e}")
+
+        _show_pay_info_mobile(compat_cfg, buy_info)
+
+        try:
+            main_def.show_recommend_reward_tips(buy_info)
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"展示推荐奖励提示失败: {e}")
+
+        try:
+            main_def.sas(compat_cfg, "运行完毕展示账号概览", buy_info)
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"运行完毕展示账号概览失败: {e}")
+
+        if ark_enabled:
+            try:
+                main_def.show_lottery_status(
+                    "卡片赠送完毕后展示各账号抽卡卡片以及各礼包剩余可领取信息",
+                    compat_cfg,
+                    need_show_tips=True,
+                )
+            except Exception as e:  # noqa: BLE001
+                _bridge_log("WARN", f"展示集卡剩余信息失败: {e}")
+
+
 def _run_accounts(params: dict | None = None) -> dict:
     import config as config_mod
     import djc_helper  # noqa: F401
+    import main_def
     from dao import BuyInfo
     from main_def import get_user_buy_info
     from util import uin2qq
@@ -620,23 +971,60 @@ def _run_accounts(params: dict | None = None) -> dict:
     params = params or {}
     config_mod.load_config(reset_before_load=True)
     cfg = config_mod.config()
+    _run_startup_chores(cfg)
     accounts = _select_accounts(cfg, params)
     if not accounts:
         return {"ok": False, "message": "没有有效账号，请先在配置界面添加账号并登录"}
+    _show_startup_prompts_async(cfg.common)
 
-    # 1) 确保各账号登录态（共享一块 WebView，登录锁内部串行）
+    # 1) 启动预检：登录态、pskey/skey 过期校验、绑定角色、重复 QQ 检测（共享一块 WebView，登录锁内部串行）
     ready_accounts = []
     results = []
-    for account in accounts:
+    qq2account: dict[str, str] = {}
+    for idx, account in enumerate(accounts, start=1):
         if _STOP_EVENT.is_set():
             results.append({"account": account.name, "ok": False, "error": "已停止", "activities": []})
             continue
         ok, msg = _ensure_login(account, cfg.common)
         call("runtime.log", {"level": "INFO" if ok else "WARN", "text": f"[{account.name}] {msg}"}, timeout=15)
-        if ok:
-            ready_accounts.append(account)
-        else:
+        if not ok:
             results.append({"account": account.name, "ok": False, "error": msg, "activities": []})
+            continue
+        qq = ""
+        try:
+            qq = uin2qq(account.account_info.uin)
+        except Exception:
+            qq = ""
+        if qq and qq in qq2account:
+            first_name = qq2account[qq]
+            if not getattr(cfg.common, "disable_clear_login_status_when_duplicate_login", False):
+                dup_msg = (
+                    f"第{idx}个账号({account.name})的实际登录QQ {qq} 与账号({first_name})重复，可能重复扫描了同一个QQ。\n"
+                    "将清除本地登录记录并中止本次运行，请重新运行并按顺序登录正确的账号。"
+                )
+                try:
+                    from util import clear_login_status, message_box
+
+                    message_box(dup_msg, "重复登录")
+                    clear_login_status()
+                except Exception as e:  # noqa: BLE001
+                    _bridge_log("WARN", f"清理重复登录状态失败: {e}")
+                results.append({"account": account.name, "ok": False, "error": "重复登录", "activities": []})
+                return {"ok": False, "message": dup_msg, "accounts": results}
+            dup_msg = (
+                f"第{idx}个账号({account.name})的实际登录QQ {qq} 与账号({first_name})重复，可能重复扫描了同一个QQ。\n"
+                "已禁用重复登录时清空状态的选项，将仅提示并继续运行。"
+            )
+            _bridge_log("WARN", dup_msg)
+            try:
+                from util import message_box
+
+                message_box(dup_msg, "账号登录串号提醒")
+            except Exception:
+                pass
+        if qq:
+            qq2account[qq] = account.name
+        ready_accounts.append(account)
     if not ready_accounts:
         if _STOP_EVENT.is_set():
             return {"ok": False, "message": "已停止", "accounts": results}
@@ -656,40 +1044,69 @@ def _run_accounts(params: dict | None = None) -> dict:
     try:
         buy_info = get_user_buy_info(qq_accounts) if qq_accounts else BuyInfo()
     except Exception as e:
-        call("runtime.log", {"level": "WARN", "text": f"付费信息查询失败，按未付费继续: {e}"}, timeout=10)
+        _bridge_log("WARN", f"付费信息查询失败，按未付费继续: {e}")
         buy_info = BuyInfo()
 
-    # 3) 多账号并发（同账号内活动串行）；parallel=false 可强制串行排查
-    parallel = params.get("parallel", True)
-    max_workers = int(params.get("maxWorkers") or min(4, len(ready_accounts)))
-    if len(ready_accounts) == 1 or not parallel or max_workers <= 1:
+    compat_cfg = _make_compat_cfg(cfg, ready_accounts)
+
+    # 3) 运行前检查与展示（对齐 PC main.py 流程）
+    _check_djc_role_binding(compat_cfg)
+    try:
+        main_def.show_buy_info(buy_info, compat_cfg, need_show_message_box=False)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示付费信息失败: {e}")
+    try:
+        main_def.sas(compat_cfg, "启动时展示账号概览", buy_info)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"启动时展示账号概览失败: {e}")
+    try:
+        main_def.try_join_xinyue_team(compat_cfg, buy_info)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"尝试加入心悦固定队或在线匹配失败: {e}")
+    try:
+        main_def.show_activities_summary(compat_cfg, buy_info)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示活动概览失败: {e}")
+
+    # 4) 运行活动：并发口径对齐 PC 公共配置（多进程=多账号并发；超快速=活动级并行；进程池大小=并发上限）
+    parallel = bool(params.get("parallel", True))
+    override_workers = int(params.get("maxWorkers") or 0)
+    enable_mp = bool(getattr(cfg.common, "enable_multiprocessing", True)) and parallel
+    super_fast = bool(getattr(cfg.common, "enable_super_fast_mode", False)) and parallel
+    if not parallel:
+        pool_size = 0
+    elif override_workers > 0:
+        pool_size = override_workers
+    elif enable_mp:
+        pool_size = cfg.get_pool_size()
+    else:
+        pool_size = 0
+    run_results = []
+    if not enable_mp or pool_size <= 1:
         for a in ready_accounts:
             try:
-                results.append(_run_one_account(a, cfg.common, buy_info))
-            except Exception as e:
-                results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
+                run_results.append(_run_one_account(a, cfg.common, buy_info))
+            except Exception as e:  # noqa: BLE001
+                run_results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
+    elif super_fast:
+        run_results = _run_accounts_task_parallel(ready_accounts, cfg.common, buy_info, pool_size)
     else:
-        with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="djc-acct") as pool:
+        with ThreadPoolExecutor(max_workers=pool_size, thread_name_prefix="djc-acct") as pool:
             futs = {pool.submit(_run_one_account, a, cfg.common, buy_info): a for a in ready_accounts}
             for fut in as_completed(futs):
                 a = futs[fut]
                 try:
-                    results.append(fut.result())
-                except Exception as e:
-                    call("runtime.log", {"level": "ERROR", "text": f"[{a.name}] 运行异常: {e}"}, timeout=30)
-                    results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
+                    run_results.append(fut.result())
+                except Exception as e:  # noqa: BLE001
+                    _bridge_log("ERROR", f"[{a.name}] 运行异常: {e}")
+                    run_results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
+    results.extend(run_results)
+
+    # 5) 全部账号运行完毕后的收尾流程
+    if not _STOP_EVENT.is_set():
+        _run_post_steps(compat_cfg, buy_info)
 
     ok_accounts = sum(1 for r in results if r.get("ok"))
-    if (
-        getattr(cfg.common, "try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once", False)
-        and not _STOP_EVENT.is_set()
-    ):
-        try:
-            from main_def import try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once
-
-            try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once(cfg, buy_info)
-        except Exception as e:  # noqa: BLE001
-            _bridge_log("WARN", f"全部账号运行后再次领取编年史奖励失败: {e}")
     return {
         "ok": True,
         "account_count": len(ready_accounts),
@@ -836,51 +1253,72 @@ def cmd_update_check(params: dict) -> dict:
 
 
 def cmd_update_auto_check(params: dict) -> dict:
-    """App 内自动更新检查：需开启自动更新与对应时机的检查开关、且已购买自动更新DLC时才返回需要下载。"""
+    """启动/结束时的更新检查：DLC 用户走自动下载；非 DLC 用户按 PC check_update 口径提示手动更新。"""
     import config as config_mod
 
     _refresh_global_config_if_idle()
     cfg = config_mod.config()
     trigger = str(params.get("trigger") or "start")
     common = cfg.common
-    if not bool(getattr(common, "auto_update_on_start", True)):
-        return {"ok": True, "should_download": False, "skipped": True, "reason": "auto_update_disabled"}
     check_flag = bool(common.check_update_on_start) if trigger == "start" else bool(common.check_update_on_end)
     if not check_flag:
-        return {"ok": True, "should_download": False, "skipped": True, "reason": "check_disabled"}
+        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "check_disabled"}
 
     qq_accounts = _collect_qq_accounts(cfg)
     if not qq_accounts:
-        return {"ok": True, "should_download": False, "skipped": True, "reason": "no_accounts"}
+        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "no_accounts"}
+    has_dlc = False
     try:
         from main_def import has_buy_auto_updater_dlc
 
         has_dlc = bool(has_buy_auto_updater_dlc(qq_accounts))
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"自动更新：查询DLC权限失败: {e}")
-        return {"ok": True, "should_download": False, "error": str(e)}
-    if not has_dlc:
-        return {"ok": True, "should_download": False, "skipped": True, "reason": "no_dlc"}
+
+    auto_update_enabled = bool(getattr(common, "auto_update_on_start", True))
+    if has_dlc and not auto_update_enabled:
+        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "auto_update_disabled"}
 
     try:
         check_res = cmd_update_check({"withDlc": False})
     except Exception as e:  # noqa: BLE001
-        _bridge_log("WARN", f"自动更新：检查更新失败: {e}")
-        return {"ok": True, "should_download": False, "error": str(e)}
+        _bridge_log("WARN", f"更新检查失败: {e}")
+        return {"ok": True, "should_download": False, "should_notify": False, "error": str(e)}
 
     need_update = bool(check_res.get("need_update")) and bool(check_res.get("latest_version"))
+    if has_dlc:
+        if need_update:
+            _bridge_log(
+                "INFO",
+                f"自动更新：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
+            )
+        return {
+            "ok": True,
+            "should_download": need_update,
+            "should_notify": False,
+            "need_update": need_update,
+            "has_dlc": True,
+            "latest_version": check_res.get("latest_version", ""),
+            "current_version": check_res.get("current_version", ""),
+        }
+
+    # 非 DLC：对齐 PC check_update 的手动更新提示（仅提示并引导跳转下载页，不自动下载安装）
     if need_update:
         _bridge_log(
             "INFO",
-            f"自动更新：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
+            f"检查更新：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
         )
     return {
         "ok": True,
-        "should_download": need_update,
+        "should_download": False,
+        "should_notify": need_update,
         "need_update": need_update,
-        "has_dlc": True,
+        "has_dlc": False,
         "latest_version": check_res.get("latest_version", ""),
         "current_version": check_res.get("current_version", ""),
+        "update_message": check_res.get("update_message", ""),
+        "netdisk_link": check_res.get("netdisk_link", ""),
+        "netdisk_passcode": check_res.get("netdisk_passcode", ""),
     }
 
 

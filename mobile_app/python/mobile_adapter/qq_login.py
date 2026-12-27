@@ -437,7 +437,7 @@ class QQLogin:
     # 失败或未安装手机 QQ 时自动回退账密登录。
     # 默认关闭：实测部分手机 QQ 版本会忽略 schemacallback，改用默认浏览器打开 https://ssl.ptlogin2.qq.com/jump，
     # 导致无法自动回传登录态（仍可通过配置/调试参数 one_key=True 单独开启尝试）。
-    TRY_ONE_KEY = False
+    TRY_ONE_KEY = True
 
     def _hint(self, text: str) -> None:
         """在登录页顶部展示/清除醒目提示（验证码、短信验证等需要用户操作时）。"""

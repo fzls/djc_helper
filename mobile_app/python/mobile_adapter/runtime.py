@@ -1323,31 +1323,47 @@ def cmd_update_check(params: dict) -> dict:
 
 
 def cmd_update_auto_check(params: dict) -> dict:
-    """启动/结束时的更新检查：DLC 用户走自动下载；非 DLC 用户按 PC check_update 口径提示手动更新。"""
+    """启动/结束时的更新检查：DLC 用户走自动下载；非 DLC 用户按 PC check_update 口径提示手动更新。
+    命中云端 try_auto_update_ignore_permission 规则时忽略检查开关/DLC 权限强制检查更新。"""
     import config as config_mod
 
     _refresh_global_config_if_idle()
     cfg = config_mod.config()
     trigger = str(params.get("trigger") or "start")
     common = cfg.common
-    check_flag = bool(common.check_update_on_start) if trigger == "start" else bool(common.check_update_on_end)
-    if not check_flag:
-        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "check_disabled"}
+
+    forced = False
+    try:
+        from config_cloud import config_cloud
+        from util import get_now
+        from version import now_version
+
+        forced = bool(config_cloud().try_auto_update_ignore_permission.can_ignore(now_version, get_now()))
+        if forced:
+            _bridge_log("WARN", "命中云端强制更新规则：无视本地开关与 DLC 权限检查新版本")
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"检查云端强制更新配置失败: {e}")
+
+    if not forced:
+        check_flag = bool(common.check_update_on_start) if trigger == "start" else bool(common.check_update_on_end)
+        if not check_flag:
+            return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "check_disabled"}
 
     qq_accounts = _collect_qq_accounts(cfg)
-    if not qq_accounts:
+    if not forced and not qq_accounts:
         return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "no_accounts"}
     has_dlc = False
-    try:
-        from main_def import has_buy_auto_updater_dlc
+    if not forced:
+        try:
+            from main_def import has_buy_auto_updater_dlc
 
-        has_dlc = bool(has_buy_auto_updater_dlc(qq_accounts))
-    except Exception as e:  # noqa: BLE001
-        _bridge_log("WARN", f"自动更新：查询DLC权限失败: {e}")
+            has_dlc = bool(has_buy_auto_updater_dlc(qq_accounts))
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"自动更新：查询DLC权限失败: {e}")
 
-    auto_update_enabled = bool(getattr(common, "auto_update_on_start", True))
-    if has_dlc and not auto_update_enabled:
-        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "auto_update_disabled"}
+        auto_update_enabled = bool(getattr(common, "auto_update_on_start", True))
+        if has_dlc and not auto_update_enabled:
+            return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "auto_update_disabled"}
 
     try:
         check_res = cmd_update_check({"withDlc": False})
@@ -1356,18 +1372,19 @@ def cmd_update_auto_check(params: dict) -> dict:
         return {"ok": True, "should_download": False, "should_notify": False, "error": str(e)}
 
     need_update = bool(check_res.get("need_update")) and bool(check_res.get("latest_version"))
-    if has_dlc:
+    if forced or has_dlc:
         if need_update:
             _bridge_log(
                 "INFO",
-                f"自动更新：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
+                f"{'强制更新' if forced else '自动更新'}：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
             )
         return {
             "ok": True,
             "should_download": need_update,
             "should_notify": False,
             "need_update": need_update,
-            "has_dlc": True,
+            "has_dlc": bool(has_dlc or forced),
+            "forced": forced,
             "latest_version": check_res.get("latest_version", ""),
             "current_version": check_res.get("current_version", ""),
             "update_message": check_res.get("update_message", ""),

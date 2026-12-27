@@ -2,7 +2,7 @@
 
 > v4.1 修订：第四轮审核已确认「方案文档层面通过，可进入 P0」。本版补齐 P0 门槛与不通过时的降级条件、运行入口配置一致性、敏感数据与系统备份防泄漏、闭包自检误报、selenium stub 层级、日志节流与首启契约。
 >
-> **落地状态（2026-12-27）**：第 1~11 节保留设计初期方案与取舍过程；最终实现范围（全功能配置/付费/其他功能、8 种登录模式、二维码导入、Android 前台服务/定时/自动更新等）、真机验证结果与已知限制以 **§14** 为准；iOS（P3）适配脚手架见 **§15**（待 macOS 环境验证）。
+> **落地状态（2026-12-28）**：第 1~11 节保留设计初期方案与取舍过程；最终实现范围（全功能配置/付费/其他功能、8 种登录模式、二维码导入、Android 前台服务/定时/自动更新等）、真机验证结果与已知限制以 **§14** 为准；iOS（P3）适配与 iPad 真机验证见 **§15**；Android/iOS 分发策略、正式打包与 GitHub Actions CI 自动化（含冒烟测试）见 **§16**。
 
 ## 1. 目标与已确认决策
 
@@ -348,11 +348,11 @@ flutter build appbundle    # 分发
   - `canInstallPackages`/`installApk`/`openBackgroundSettings` → `false`，`isIgnoringBatteryOptimizations`/`canDrawOverlays` → `true`（安全默认值，不误导界面）；
   - `com.djchelper/onekey` 保留 `getInitialCallbackUrl` 入口（iOS 暂不做 QQ 一键登录回跳）。
 - **Info.plist**：`CFBundleDisplayName=DNF蚊子腿小助手`、`NSCameraUsageDescription`（二维码扫描）、`NSAppTransportSecurity.NSAllowsArbitraryLoads=true`、`LSApplicationQueriesSchemes`（mqq/mqqapi/mqqopensdkapi/mqqwpa/wtloginmqq/qq，供外部拉起 QQ）。
-- **构建脚本与 CI**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign` / `--unsigned-ipa`（release 未签名，打包 `build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa`）/ `--ipa`（需签名）。新增 `.github/workflows/ios_unsigned_build.yml`：在 `macos-latest` 上安装 Python 3.12 + Flutter 3.50.4，执行 `build_ios.sh --unsigned-ipa` 并上传未签名 IPA 产物（`workflow_dispatch` 或推送 `workbuddy/mobile-feasibility` 分支时触发），供 Windows 上 AltStore/SideStore 重签名后侧载到 iPad mini。
+- **构建脚本与 CI**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign` / `--unsigned-ipa`（release 未签名，按 `version.py` 的 `now_version` 写入 `--build-name` 与递增 `--build-number`，打包 `build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa`）/ `--ipa`（需签名）。原 `.github/workflows/ios_unsigned_build.yml` 已并入 `.github/workflows/mobile_app_ci.yml` 的 `ios-unsigned-ipa` job（见 §16.2），产物名保持 `djc_helper_mobile_ios_unsigned`，供 Windows 上 AltStore/Sideloadly 重签名后侧载到 iPad。
 
 ### 15.2 真机侧载与回归记录（iPad / iPadOS 27.2.1，2026-12-28）
 
-- **构建产物**：推送 `workbuddy/mobile-feasibility` 触发 `Build iOS Unsigned IPA`（`macos-latest` + Python 3.12 + Flutter 3.50.4），成功产出 artifact `djc_helper_mobile_ios_unsigned`（约 25.6MB zip，解压得 `djc_helper_mobile_unsigned.ipa` 约 26.6MB，bundle id `com.djchelper.djcHelperMobile`，版本 0.1.0 build 1，含 `serious_python_darwin` Python 3.12 bundle）。
+- **构建产物**：推送 `workbuddy/mobile-feasibility` 触发 iOS 构建（当时为 `Build iOS Unsigned IPA`，现已并入 `Mobile App CI` 的 `ios-unsigned-ipa` job；`macos-latest` + Python 3.12 + Flutter 3.50.4），成功产出 artifact `djc_helper_mobile_ios_unsigned`（约 25.6MB zip，解压得 `djc_helper_mobile_unsigned.ipa` 约 26.6MB，bundle id `com.djchelper.djcHelperMobile`，当时版本 0.1.0 build 1，含 `serious_python_darwin` Python 3.12 bundle；后续构建脚本已把版本对齐 `version.py`）。
 - **Windows 侧载环境（踩坑记录）**：
   - iTunes 12.13.12.3 静默安装（`iTunes64Setup.exe /quiet /norestart`）只装了 iTunes 本体，`Apple Mobile Device Service` 与设备驱动缺失；需从 `iTunes64Setup.exe` 内嵌 CAB（`expand -F:*`）解出 `AppleMobileDeviceSupport64.msi` 并以 `msiexec /i ... /qn` 补装后，服务与 `Apple Mobile Device USB Device` 才正常出现。
   - iCloudSetup（7.21.0.23）静默安装因自定义动作 `RuniCloudUpgrade`（`iCloud.exe /upgrade`）返回 1722 失败；从 `iCloudSetup.exe` 内嵌 CAB 解出 MSI 后依次安装 `AppleApplicationSupport64.msi`、`AppleApplicationSupport.msi`（32 位，关键）、`Bonjour64.msi`、`iCloud64.msi` 成功（返回 3010，需重启生效）。
@@ -371,3 +371,28 @@ flutter build appbundle    # 分发
 2. iOS 无后台常驻/定时运行；运行期间仅通过 `beginBackgroundTask` 申请有限后台时间，息屏或切后台任务可能被系统挂起，需保持 App 在前台（界面已有提示）；后续如需后台可评估 BGTaskScheduler，但无法长时间运行。
 3. 自动更新在 iOS 跳过下载安装（仅手动检查更新并前往下载页面）。
 4. iOS 一键登录暂未实现回跳（`getInitialCallbackUrl` 入口保留）；WebView 登录/扫码已真机可用。
+
+## 16. 分发策略与 CI 自动化（2026-12-28）
+
+### 16.1 分发策略（最终结论）
+
+- **Android**：`package.yml` 在 GitHub Release 发布已用 release keystore 签名的 `djc_helper_mobile.apk`（下载即可安装、可覆盖升级）；同时保留自架网盘 / QQ 群文件分发，alist 文件名保持 `DNF蚊子腿小助手_Android_v{version}_by风之凌殇.apk`（与 App 内自动更新约定一致）。APK 版本号取自 `version.py` 的 `now_version`（与 App 内更新比较一致）：`versionName=22.17.3`，`versionCode=major*1000000+minor*1000+patch`（如 `22017003`，单调递增）。
+- **Android 正式打包**：
+  - `build_android.sh --release` / `build_android.bat --release`：只打 `arm64-v8a`（`--target-platform android-arm64`），输出 `djc_helper_mobile.apk` + alist 约定命名副本；默认（`--debug`）行为保持不变。
+  - release 签名由 `android/app/build.gradle.kts` 读取 `mobile_app/flutter/android/key.properties`（本地，gitignored）或环境变量 `ANDROID_KEYSTORE_PATH` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`；未配置时 `--release` 构建直接报错并提示用 `mobile_app/build/generate_android_keystore.sh` 生成。密钥不入库；CI 使用仓库 secrets `ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASSWORD` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASSWORD`。
+  - 本地 `_release.py`：在 PC 打包后调用 `build_android.sh --release` 构建 Android release APK，把 `DNF蚊子腿小助手_Android_v{version}_by风之凌殇.apk` 上传 alist（按前缀清理旧版本）并备份到 `_upload_files`；**不接入 iOS 构建**（本机无 macOS/Xcode 环境）。
+- **iOS**：不做正式分发、不购买苹果开发者账号。GitHub Release 提供未签名 `djc_helper_mobile_unsigned.ipa` 与自签名安装说明 `djc_helper_mobile_ios_INSTALL.md`（仓库内为 `mobile_app/IOS_INSTALL.md`）：用户自行在 Windows/macOS 用 Sideloadly/AltStore + 自己的 Apple ID 重签名并 USB 侧载（免费 Apple ID 7 天有效，需信任开发者证书 + 开启开发者模式）。`_release.py` 不构建 iOS。
+
+### 16.2 GitHub Actions 自动化
+
+- **`package.yml`**（tag `v*` 推送 / 手动触发）：
+  - 原有 `build`（Windows，PC 版）逻辑不变；
+  - 新增 `build-android`（ubuntu-latest，Java 17 + Android SDK + Flutter 3.50.4）：读取 secrets 还原 keystore → `build_android.sh --release` → 上传 artifact 与 GitHub Release asset `djc_helper_mobile.apk`；
+  - 新增 `build-ios`（macos-latest，Python 3.12 + Flutter 3.50.4）：`build_ios.sh --unsigned-ipa` → 上传 artifact 与 GitHub Release assets `djc_helper_mobile_unsigned.ipa`、`djc_helper_mobile_ios_INSTALL.md`；
+  - 两个新 job 均 `needs: build`（等 PC job 建好 Release 后再追加资产，避免并发创建 Release）；Release 上传步骤仅在 tag 触发时执行，手动触发只产出 artifact。
+- **`mobile_app_ci.yml`**（替换原 `ios_unsigned_build.yml`；push `workbuddy/mobile-feasibility` 且 `mobile_app/**` 或 workflow 变更、pull_request、手动触发）：
+  - `flutter-test`（ubuntu-latest）：`flutter pub get` + `flutter analyze` + `flutter test`（纯 Dart/Widget 测试；修复失效模板 `test/widget_test.dart`，新增 ConfigPage 加载/标签/「保存并运行」回调等用例）；
+  - `android-build-smoke`（ubuntu-latest）：`build_android.sh --debug` → 校验 APK 含 x86_64/arm64-v8a `libpython3.12.so` → 上传 `djc_helper_mobile_android_debug` artifact → `reactivecircus/android-emulator-runner@v2`（x86_64 API 34，KVM）执行 `android_smoke_test.sh` 运行 `integration_test/app_smoke_test.dart`：启动 App → 等待「Python 就绪」→ 校验配置页/运行日志页 → 点击「保存并运行」校验 0 账号预期结果；
+  - `ios-unsigned-ipa`（macos-latest）：`build_ios.sh --unsigned-ipa` 并上传 `djc_helper_mobile_ios_unsigned` artifact；
+  - `ios-simulator-smoke`（macos-latest）：`ios_smoke_test.sh` 在 iOS Simulator 运行同一 `app_smoke_test.dart`（依赖 serious_python_darwin 的模拟器切片）。
+- **不放进 CI 的验证**：真实账号登录（QQ 扫码/账密、人机验证、短信验证）、活动完整运行与领奖依赖腾讯接口与人工操作，不适合自动化；真机回归仍按 §15.2 方式在本地 Sideloadly 安装后人工验证。CI 冒烟只验证安装/启动/Python 运行时/配置页/「保存并运行」本地闭环（无账号预期提示），不访问业务接口、不携带真实配置。

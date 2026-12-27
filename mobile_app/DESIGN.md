@@ -277,7 +277,7 @@ flutter build appbundle    # 分发
 - **账号与详情页**：账号 Tab 顶部提供「清除登录状态」「扫码导入配置」，支持添加/删除账号并显示启用状态与登录模式；点击账号进入完整详情表单（基本信息、角色绑定、道聚城、兑换道具、心悦组队、心悦特权专区兑换、dnf助手、漫画、集卡、dnf论坛、心悦app、会员关怀、各类子编辑器与活动开关）。不暴露 uin/skey 手填字段；登录态在运行前自动触发并缓存到本机。
 - **登录模式**：支持 `normal` / `xinyue` / `qzone` / `club_vip` / `iwan` / `supercore` / `djc` / `jinggai` 8 种；`wegame` / `guanjia` 标记为不支持并跳过。`by_hand` 自动迁移为 `qr_login`。
   - 心悦/道聚城/井盖/爱玩/超享玩采用真实页面 OAuth 链路或页面回调：`iwan` 使用 `client_id=101489622` + `redirect_uri=https://iwan.qq.com/login/qqcallback?ru=...`，等待 qqcallback 写入 `vqq_openid`/`vqq_access_token`；`supercore`/`jinggai` 使用嵌套 redirect_uri，先打开活动页预置 `qclogin_state=STATE` Cookie，再让 `qc_redirect`/`qccallback` 页面自行完成 `codeToSession` 并读取 `openid`/`access_token`。
-  - 一键登录（`wtloginmqq://` + `schemacallback=djcmobile://`）保留实现与 `https://ssl.ptlogin2.qq.com/jump` 回调过滤，但 **默认关闭**（`TRY_ONE_KEY=False`）：实测部分手机 QQ 版本忽略 `schemacallback`，改用系统默认浏览器打开 `ssl.ptlogin2.qq.com/jump`，无法自动回传登录态。调试参数 `one_key=True` 可单独开启试验。
+  - 一键登录（`wtloginmqq://` + `schemacallback=djcmobile://`）当前 **默认启用**（`TRY_ONE_KEY=True`）：`auto_login` 先尝试拉起手机 QQ 授权，30 秒内未完成或账号不匹配回退账密；`qr_login` 仍由用户扫码/授权。此前实测部分手机 QQ 版本会忽略 `schemacallback`，改用系统默认浏览器打开 `https://ssl.ptlogin2.qq.com/jump` 导致无法自动回传登录态，默认开启后需关注此风险并保留账密回退。
   - 停止操作可中断等待中的登录循环（停止事件注入 `qq_login`），运行中停止会在当前活动结束后停止。
 - **付费与其他功能**：付费相关全量复刻（卡密/直购/支付宝红包/月卡/DLC 提示/查询购买信息/购买链接）；其他功能含公告查看、加群/Telegram 链接、付费指引、使用教程文字/视频、定时运行与权限引导、检查更新与 App 内下载安装。
 - **自动更新**：启动/运行结束时按 `auto_update_on_start`（总开关）与 `check_update_on_start` / `check_update_on_end` 触发 `update.autoCheck`；仅当已购买自动更新 DLC 且有新版本时自动下载 APK 并通过 FileProvider 拉起系统安装器；未购买 DLC 时手动「检查更新」弹窗引导前往与 PC 相同的下载链接并展示提取码。Android 包命名约定：alist `/{remote}/DNF蚊子腿小助手_Android_v{version}_by风之凌殇.apk`，GitHub Release asset `djc_helper_mobile.apk`。
@@ -339,15 +339,15 @@ flutter build appbundle    # 分发
 - **平台隔离（Dart）**：
   - `python_runtime.dart`：iOS 使用 `getApplicationSupportDirectory()` 作为可写数据目录（不放 Documents，避免暴露在「文件」App）；Android 保持 `getApplicationDocumentsDirectory()`。
   - `other_tab.dart`：iOS 隐藏「后台运行与定时」卡片，改为提示「iOS 受系统后台限制，暂不支持后台常驻与定时自动运行」；手动检查更新在 iOS 隐藏「下载并安装新版本」按钮（仅保留前往下载页面）。
-  - `auto_update.dart`：iOS 跳过启动/结束时的自动更新检查（APK 安装仅 Android 支持）。
+  - `auto_update.dart`：DLC 用户的自动下载安装仅 Android 执行，iOS 与 Android 的非 DLC 用户都会在启动/结束按 `update.autoCheck` 的 `should_notify` 弹出「发现新版本」对话框并可前往下载页。
   - 其余登录 WebView、CookieManager（`flutter_inappwebview`）、二维码扫描（`mobile_scanner`）、配置/付费/公告等页面代码跨平台复用；无原生处理器的方法通道在 iOS 会走 Dart 侧兜底默认值。
 - **原生通道对齐（`ios/Runner/AppDelegate.swift`）**：按 Flutter 3.50 `FlutterImplicitEngineDelegate` + `applicationRegistrar.messenger()` 注册与 Android 一致的 `com.djchelper/native` / `com.djchelper/onekey` 通道：
   - `startForegroundService`/`stopForegroundService` → 申请 `UIApplication.beginBackgroundTask` 后台执行时间并在运行期间 `isIdleTimerDisabled = true` 保持亮屏（对齐 Android 前台服务/常亮思路）；
   - 通知权限 → `UNUserNotificationCenter` 查询/申请；
   - 定时相关（`getSchedules`/`saveSchedules`/`canScheduleExactAlarms`）→ 返回空/不支持（iOS 侧 UI 已隐藏定时卡片）；
   - `canInstallPackages`/`installApk`/`openBackgroundSettings` → `false`，`isIgnoringBatteryOptimizations`/`canDrawOverlays` → `true`（安全默认值，不误导界面）；
-  - `com.djchelper/onekey` 保留 `getInitialCallbackUrl` 入口（iOS 暂不做 QQ 一键登录回跳）。
-- **Info.plist**：`CFBundleDisplayName=DNF蚊子腿小助手`、`NSCameraUsageDescription`（二维码扫描）、`NSAppTransportSecurity.NSAllowsArbitraryLoads=true`、`LSApplicationQueriesSchemes`（mqq/mqqapi/mqqopensdkapi/mqqwpa/wtloginmqq/qq，供外部拉起 QQ）。
+  - `com.djchelper/onekey` 已接入 QQ 一键登录回跳：`AppDelegate.handleOneKeyCallback` 识别 `djcmobile://` 与 `https://ssl.ptlogin2.qq.com/jump`，冷启动先缓存供 `getInitialCallbackUrl` 取走，运行中由 `SceneDelegate`（`willConnectTo` / `openURLContexts`）转发给 Flutter；iOS 还需真机验证 iOS 版 QQ 是否遵守 `schemacallback`，不支持时 30 秒后自动回退账密。
+- **Info.plist**：`CFBundleDisplayName=DNF蚊子腿小助手`、`NSCameraUsageDescription`（二维码扫描）、`NSAppTransportSecurity.NSAllowsArbitraryLoads=true`、`CFBundleURLTypes` 注册 `djcmobile` 回调 scheme、`LSApplicationQueriesSchemes`（mqq/mqqapi/mqqopensdkapi/mqqwpa/wtloginmqq/qq，供外部拉起 QQ）。
 - **构建脚本与 CI**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign` / `--unsigned-ipa`（release 未签名，按 `version.py` 的 `now_version` 写入 `--build-name` 与递增 `--build-number`，打包 `build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa`）/ `--ipa`（需签名）。原 `.github/workflows/ios_unsigned_build.yml` 已并入 `.github/workflows/mobile_app_ci.yml` 的 `ios-unsigned-ipa` job（见 §16.2），产物名保持 `djc_helper_mobile_ios_unsigned`，供 Windows 上 AltStore/Sideloadly 重签名后侧载到 iPad。
 
 ### 15.2 真机侧载与回归记录（iPad / iPadOS 27.2.1，2026-12-28）
@@ -370,7 +370,7 @@ flutter build appbundle    # 分发
 1. 免费 Apple ID 签名 7 天有效，到期需重新用 Sideloadly 签名安装（目前未配置 AltStore 自动续签）；长期免重签需付费开发者账号（TestFlight / Ad Hoc）。
 2. iOS 无后台常驻/定时运行；运行期间仅通过 `beginBackgroundTask` 申请有限后台时间，息屏或切后台任务可能被系统挂起，需保持 App 在前台（界面已有提示）；后续如需后台可评估 BGTaskScheduler，但无法长时间运行。
 3. 自动更新在 iOS 跳过下载安装（仅手动检查更新并前往下载页面）。
-4. iOS 一键登录暂未实现回跳（`getInitialCallbackUrl` 入口保留）；WebView 登录/扫码已真机可用。
+4. iOS 一键登录已注册 `djcmobile` 回调 scheme 并在 `SceneDelegate`/`AppDelegate` 实现回跳转发（冷启动经 `pendingCallbackUrl` + `getInitialCallbackUrl`，运行中经 `onOneKeyCallback`，Flutter 侧对冷启动回调做了待 WebView 就绪后补发）；仍需在 iPhone 真机验证 iOS 版 QQ 是否遵守 `schemacallback`，不支持时按设计回退账密/扫码。WebView 登录/扫码已真机可用。
 
 ## 16. 分发策略与 CI 自动化（2026-12-28）
 

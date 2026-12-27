@@ -31,6 +31,16 @@ def gen_changelog():
     # 获取需要的版本信息
     latest_version = version_list[0]
     update_message_list.extend(version_to_update_message_list[latest_version])
+    update_message_list.extend(
+        [
+            "",
+            "---",
+            "",
+            "移动端安装包（见本 Release 的 Assets）：",
+            "- Android：下载 `djc_helper_mobile.apk` 直接安装；",
+            "- iOS：下载 `djc_helper_mobile_unsigned.ipa`，需自行用 Apple ID + Sideloadly/AltStore 重签名安装（免费 Apple ID 7 天有效），详见 `djc_helper_mobile_ios_INSTALL.md`。",
+        ]
+    )
 
     # 导出文本
     github_release_dir = os.path.realpath("./releases/_github_action_artifact")

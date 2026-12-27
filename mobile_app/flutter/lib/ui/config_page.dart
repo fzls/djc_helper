@@ -441,10 +441,10 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
           child: IndexedStack(
             index: _tabIndex,
             children: [
-              _buildAccountsTab(),
-              CommonConfigTab(raw: _raw, onChanged: _onChanged),
-              PayTab(runtime: widget.runtime, raw: _raw, meta: _meta),
-              OtherTab(runtime: widget.runtime, meta: _meta),
+              TickerMode(enabled: _tabIndex == 0, child: _buildAccountsTab()),
+              TickerMode(enabled: _tabIndex == 1, child: CommonConfigTab(raw: _raw, onChanged: _onChanged)),
+              TickerMode(enabled: _tabIndex == 2, child: PayTab(runtime: widget.runtime, raw: _raw, meta: _meta)),
+              TickerMode(enabled: _tabIndex == 3, child: OtherTab(runtime: widget.runtime, meta: _meta)),
             ],
           ),
         ),

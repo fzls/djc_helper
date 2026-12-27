@@ -3,4 +3,5 @@ analyzer:
     - build/**
     - android/**
     - ios/**
-analyzer:/n  errors:/n    deprecated_member_use: ignore
+  errors:
+    deprecated_member_use: ignore

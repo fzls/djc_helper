@@ -67,3 +67,123 @@ jobs:
         with:
           name: "djc_helper.7z"
           path: ./releases/_github_action_artifact/djc_helper.7z
+
+  build-android:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      - name: Prepare Android release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::缺少 Android release 签名 secrets：ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD。生成方式见 mobile_app/build/generate_android_keystore.sh"
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/android_release.jks"
+
+      - name: Build Android release APK
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/android_release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash mobile_app/build/build_android.sh --release
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: djc_helper_mobile_android
+          path: |
+            mobile_app/flutter/build/app/outputs/flutter-apk/djc_helper_mobile.apk
+            mobile_app/flutter/build/app/outputs/flutter-apk/DNF蚊子腿小助手_Android_v*_by风之凌殇.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android APK to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref }}
+          name: Release ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          files: |
+            mobile_app/flutter/build/app/outputs/flutter-apk/djc_helper_mobile.apk
+
+  build-ios:
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: stable
+          cache: true
+
+      - name: Build unsigned IPA
+        run: bash mobile_app/build/build_ios.sh --unsigned-ipa
+
+      - name: Prepare iOS install guide
+        if: startsWith(github.ref, 'refs/tags/')
+        run: cp mobile_app/IOS_INSTALL.md mobile_app/flutter/build/ios/ipa_unsigned/djc_helper_mobile_ios_INSTALL.md
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: djc_helper_mobile_ios_unsigned
+          path: |
+            mobile_app/flutter/build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa
+            mobile_app/IOS_INSTALL.md
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload unsigned IPA to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref }}
+          name: Release ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          files: |
+            mobile_app/flutter/build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa
+            mobile_app/flutter/build/ios/ipa_unsigned/djc_helper_mobile_ios_INSTALL.md

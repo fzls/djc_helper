@@ -450,7 +450,7 @@ class _MainTabsState extends State<_MainTabs> {
 class _LogListView extends StatefulWidget {
   final HostServer host;
 
-  const _LogListView({super.key, required this.host});
+  const _LogListView({required this.host});
 
   @override
   State<_LogListView> createState() => _LogListViewState();
@@ -580,7 +580,7 @@ class _LogListViewState extends State<_LogListView> {
 
 class _InheritedRuntime extends InheritedWidget {
   final PythonRuntime runtime;
-  const _InheritedRuntime({super.key, required this.runtime, required super.child});
+  const _InheritedRuntime({required this.runtime, required super.child});
 
   static PythonRuntime of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_InheritedRuntime>()!.runtime;
@@ -591,7 +591,7 @@ class _InheritedRuntime extends InheritedWidget {
 
 class _InheritedHost extends InheritedWidget {
   final HostServer host;
-  const _InheritedHost({super.key, required this.host, required super.child});
+  const _InheritedHost({required this.host, required super.child});
 
   static HostServer of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_InheritedHost>()!.host;

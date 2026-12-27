@@ -12,11 +12,29 @@ PYTHON_APP="$MOBILE_APP/python"
 FLUTTER_APP="$MOBILE_APP/flutter"
 IOS_BUNDLE_ID="com.djchelper.djcHelperMobile"
 
+PYTHON_BIN="${PYTHON_BIN:-}"
+if [ -z "$PYTHON_BIN" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    PYTHON_BIN="python3"
+  else
+    PYTHON_BIN="python"
+  fi
+fi
+
 # 1. 同步核心源码 + 资源 + 清洗后的首启模板 + 闭包自检
-python3 "$MOBILE_APP/build/sync_core.py"
+"$PYTHON_BIN" "$MOBILE_APP/build/sync_core.py"
 
 mkdir -p "$FLUTTER_APP/assets"
 cp "$PYTHON_APP/_core/config.mobile.template.toml" "$FLUTTER_APP/assets/config.mobile.template.toml"
+
+# 版本号与 version.py 的 now_version 对齐（与 App 内更新检查使用的版本一致）
+VERSION_LINE="$("$PYTHON_BIN" "$MOBILE_APP/build/get_app_version.py")"
+read -r APP_VERSION APP_BUILD_NUMBER <<<"$VERSION_LINE"
+if [ -z "${APP_VERSION:-}" ] || [ -z "${APP_BUILD_NUMBER:-}" ]; then
+  echo "解析 version.py 版本号失败: $VERSION_LINE" >&2
+  exit 1
+fi
+echo "iOS 构建版本：version=$APP_VERSION buildNumber=$APP_BUILD_NUMBER"
 
 # 2. serious_python 打包（版本与 bundle id 必须同时作用于 package 与 flutter build）
 cd "$FLUTTER_APP"
@@ -32,6 +50,7 @@ if [ -d "$FLET_CACHE/python-build/v3.12.16" ] && [ -d "$FLET_CACHE/dart-bridge/v
   export SERIOUS_PYTHON_DART_BRIDGE_DIST="$FLET_CACHE/dart-bridge/v1.12.0"
 fi
 
+flutter pub get
 # --exclude 路径相对 python 应用目录（即 ../python），不是相对 flutter 目录
 dart run serious_python:main package ../python -p iOS \
   --exclude .venv_mobile --exclude _p0_test_data \
@@ -40,11 +59,11 @@ dart run serious_python:main package ../python -p iOS \
 
 # 3. 构建 iOS（需先在 macOS 上执行过 pod install / SPM 依赖解析，并在 Xcode 配置签名）
 if [ "${1:-}" = "--ipa" ]; then
-  flutter build ipa --release
+  flutter build ipa --release --build-name "$APP_VERSION" --build-number "$APP_BUILD_NUMBER"
   echo "IPA 已生成: $FLUTTER_APP/build/ios/ipa/"
 elif [ "${1:-}" = "--unsigned-ipa" ]; then
   # 未签名 release 构建，手动打包为 ipa，供 AltStore/SideStore 使用 Apple ID 重签名后侧载
-  flutter build ios --release --no-codesign
+  flutter build ios --release --no-codesign --build-name "$APP_VERSION" --build-number "$APP_BUILD_NUMBER"
   IPA_DIR="$FLUTTER_APP/build/ios/ipa_unsigned"
   rm -rf "$IPA_DIR"
   mkdir -p "$IPA_DIR/Payload"
@@ -52,6 +71,6 @@ elif [ "${1:-}" = "--unsigned-ipa" ]; then
   (cd "$IPA_DIR" && zip -qr djc_helper_mobile_unsigned.ipa Payload)
   echo "未签名 IPA 已生成: $IPA_DIR/djc_helper_mobile_unsigned.ipa"
 else
-  flutter build ios --debug --no-codesign
+  flutter build ios --debug --no-codesign --build-name "$APP_VERSION" --build-number "$APP_BUILD_NUMBER"
   echo "iOS 产物已生成: $FLUTTER_APP/build/ios/iphoneos/Runner.app"
 fi

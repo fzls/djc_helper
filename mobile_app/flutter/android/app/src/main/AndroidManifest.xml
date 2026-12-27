@@ -20,11 +20,12 @@
         android:fullBackupContent="@xml/backup_rules"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher">
+        <!-- singleTask：桌面图标、定时闹钟、QQ 回调等启动入口都复用同一个任务与 Activity 实例，
+             避免重复创建 FlutterEngine/Python 运行时互相干扰（曾导致运行中的任务因工作目录切换而失败） -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
+            android:launchMode="singleTask"
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"

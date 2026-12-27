@@ -87,7 +87,10 @@ class HostServer {
         addLog('PRINT', p['text'] as String? ?? '');
         return true;
       case 'ui.alert':
-        if (onAlert != null) await onAlert!(p['title'] as String? ?? '提示', p['text'] as String? ?? '');
+        // 仅入队展示，不等待用户关闭：后台/定时运行时若无人点“知道了”，阻塞会卡住整个活动线程
+        if (onAlert != null) {
+          unawaited(onAlert!(p['title'] as String? ?? '提示', p['text'] as String? ?? ''));
+        }
         return true;
       case 'ui.hint':
         webviewHint.value = p['text'] as String? ?? '';

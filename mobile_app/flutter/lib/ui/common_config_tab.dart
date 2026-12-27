@@ -179,7 +179,7 @@ class CommonConfigTab extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(
             'PC 专属配置项（多进程、Chrome/无头登录、窗口大小、CMD/高DPI、单实例、本地配置备份、日志目录清理）已在移动端隐藏，原值会继续保留在配置文件中。',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),
       ],

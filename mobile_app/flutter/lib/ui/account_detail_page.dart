@@ -267,7 +267,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
             child: Text(
               '${item['sFlowName'] ?? ''}',
-              style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blueGrey),
+              style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
             ),
           ),
         );
@@ -642,11 +642,17 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         ),
       );
     }
-    children.add(const ListTile(
+    children.add(ListTile(
       dense: true,
-      contentPadding: EdgeInsets.symmetric(horizontal: 6),
-      title: Text('【禁用 安全管家 登录】手机端不支持，将自动跳过', style: TextStyle(fontSize: 14, color: Colors.grey)),
-      subtitle: Text('Wegame / 安全管家登录模式在手机端暂不支持', style: TextStyle(fontSize: 12, color: Colors.grey)),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+      title: Text(
+        '【禁用 安全管家 登录】手机端不支持，将自动跳过',
+        style: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.outline),
+      ),
+      subtitle: Text(
+        'Wegame / 安全管家登录模式在手机端暂不支持',
+        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+      ),
     ));
 
     for (final entry in activeMap.entries) {
@@ -692,9 +698,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.redAccent),
               ),
               const SizedBox(height: 6),
-              const Text(
+              Text(
                 '仅在确认要移除该账号时操作；删除后需要返回列表点击保存才会写入配置文件。',
-                style: TextStyle(fontSize: 12, color: Colors.black54),
+                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(

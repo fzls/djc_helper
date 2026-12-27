@@ -64,12 +64,16 @@ class _QrImportPageState extends State<QrImportPage> {
                     const SizedBox(height: 12),
                     const Text('无法使用相机', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                     const SizedBox(height: 6),
-                    Text('$error', textAlign: TextAlign.center, style: const TextStyle(color: Colors.black54)),
+                    Text(
+                      '$error',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
                     const SizedBox(height: 10),
-                    const Text(
+                    Text(
                       '请在系统设置中允许本应用使用相机，或让电脑配置工具使用较小的配置直接生成二维码。',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                      style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
                   ],
                 ),

@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../bridge/native_bridge.dart';
 import '../bridge/python_runtime.dart';
+import '../util/app_settings.dart';
 import 'config_widgets.dart';
 
 class OtherTab extends StatefulWidget {
@@ -484,7 +485,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
             ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-              leading: const Icon(Icons.settings_applications_outlined, color: Colors.blueGrey),
+              leading: Icon(Icons.settings_applications_outlined, color: Theme.of(context).colorScheme.primary),
               title: const Text('后台运行权限设置', style: TextStyle(fontSize: 14)),
               subtitle: const Text(
                 '小米/Redmi 等机型请在应用信息中开启自启动、将省电策略设为无限制，并在权限管理→其他权限中允许后台弹出界面',
@@ -570,11 +571,26 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
               children: [
                 const Text('DNF蚊子腿小助手（移动端）', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 const SizedBox(height: 4),
-                Text('版本 v$version  $verTime', style: const TextStyle(color: Colors.black54)),
+                Text('版本 v$version  $verTime', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
               ],
             ),
           ),
         ),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
+          child: Text('外观', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        ),
+        ValueListenableBuilder<ThemeMode>(
+          valueListenable: AppSettings.themeMode,
+          builder: (context, mode, _) => SwitchListTile(
+            secondary: const Icon(Icons.brightness_6_outlined),
+            title: const Text('深色模式'),
+            subtitle: const Text('默认关闭，使用浅色（光亮）模式；仅保存在本机，不影响配置文件'),
+            value: mode == ThemeMode.dark,
+            onChanged: (v) => AppSettings.setDarkMode(v),
+          ),
+        ),
+        const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
           child: Text('公告与社区', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
@@ -649,7 +665,10 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-            child: Text(_updateStatus, style: const TextStyle(color: Colors.black54)),
+            child: Text(
+              _updateStatus,
+              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
           ),
         ],
       ],
@@ -794,14 +813,14 @@ class _NoticeDialogState extends State<_NoticeDialog> {
             Text(
               '${current['send_at'] ?? ''}',
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
+              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           const SizedBox(height: 6),
           Expanded(
             child: Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                border: Border.all(color: Colors.black12),
+                border: Border.all(color: Theme.of(context).dividerColor),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: SingleChildScrollView(child: SelectableText(message)),

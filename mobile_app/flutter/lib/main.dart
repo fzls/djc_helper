@@ -10,10 +10,12 @@ import 'bridge/native_bridge.dart';
 import 'bridge/python_runtime.dart';
 import 'ui/config_page.dart';
 import 'util/ansi_text.dart';
+import 'util/app_settings.dart';
 import 'webview/login_webview.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await AppSettings.load();
   runApp(const DjcHelperApp());
 }
 
@@ -160,10 +162,14 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppSettings.themeMode,
+      builder: (context, themeMode, _) => MaterialApp(
       title: 'DNF蚊子腿小助手',
       navigatorKey: _navigatorKey,
       theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
+      darkTheme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue, brightness: Brightness.dark),
+      themeMode: themeMode,
       home: _InheritedHost(
         host: _host,
         child: _InheritedRuntime(
@@ -312,6 +318,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -442,12 +449,7 @@ class _MainTabsState extends State<_MainTabs> {
             ],
           ),
         ),
-        Expanded(
-          child: ColoredBox(
-            color: AnsiPalette.background,
-            child: _LogListView(host: host),
-          ),
-        ),
+        Expanded(child: _LogListView(host: host)),
       ],
     );
   }
@@ -533,7 +535,7 @@ class _LogListViewState extends State<_LogListView> {
     return false;
   }
 
-  Widget _logList(List<String> lines) {
+  Widget _logList(List<String> lines, AnsiTheme ansiTheme) {
     return ListView.builder(
       controller: _scrollController,
       itemCount: lines.length,
@@ -541,8 +543,7 @@ class _LogListViewState extends State<_LogListView> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
         child: Text.rich(
           TextSpan(
-            style: consoleBaseStyle,
-            children: buildLogLineSpans(lines[i]),
+            children: buildLogLineSpans(lines[i], theme: ansiTheme),
           ),
         ),
       ),
@@ -551,7 +552,10 @@ class _LogListViewState extends State<_LogListView> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    final ansiTheme = AnsiPalette.forBrightness(Theme.of(context).brightness);
+    return ColoredBox(
+      color: ansiTheme.background,
+      child: Stack(
       children: [
         ValueListenableBuilder<List<String>>(
           valueListenable: widget.host.logs,
@@ -559,7 +563,7 @@ class _LogListViewState extends State<_LogListView> {
             _scheduleScrollToBottom();
             return NotificationListener<ScrollNotification>(
               onNotification: _onScrollNotification,
-              child: _logList(lines),
+              child: _logList(lines, ansiTheme),
             );
           },
         ),
@@ -586,6 +590,7 @@ class _LogListViewState extends State<_LogListView> {
           ),
         ),
       ],
+      ),
     );
   }
 }

@@ -303,17 +303,17 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
                 child: Text(
                   '共 ${accounts.length} 个账号',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.black54),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
               ),
             ],
           ),
         ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(14, 0, 14, 4),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
           child: Text(
             '点击账号可编辑完整配置；登录态会在运行前自动触发并缓存到本机。',
-            style: TextStyle(fontSize: 12, color: Colors.black54),
+            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),
         if (accounts.isEmpty)
@@ -335,7 +335,7 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
             child: ListTile(
               leading: Icon(
                 enabled ? Icons.account_circle : Icons.person_off_outlined,
-                color: enabled ? Colors.blue : Colors.grey,
+                color: enabled ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outline,
               ),
               title: Text(name.isEmpty ? '（未命名账号）' : name),
               subtitle: Text('${enabled ? '已启用' : '未启用'} · $modeLabel$qqText'),
@@ -369,7 +369,7 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
-        border: const Border(top: BorderSide(color: Colors.black12)),
+        border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
       ),
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: SafeArea(

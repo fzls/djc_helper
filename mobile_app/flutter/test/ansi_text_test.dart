@@ -11,18 +11,18 @@ void main() {
     final spans = parseAnsi('\x1B[32mgreen\x1B[0m \x1B[1;31mred\x1B[0m tail');
     expect(spans.length, 4);
     expect((spans[0] as TextSpan).text, 'green');
-    expect((spans[0] as TextSpan).style?.color, AnsiPalette.standard[2]);
+    expect((spans[0] as TextSpan).style?.color, AnsiPalette.light.standard[2]);
     expect((spans[1] as TextSpan).text, ' ');
     expect((spans[2] as TextSpan).text, 'red');
-    expect((spans[2] as TextSpan).style?.color, AnsiPalette.bright[1]);
+    expect((spans[2] as TextSpan).style?.color, AnsiPalette.light.bright[1]);
     expect((spans[2] as TextSpan).style?.fontWeight, FontWeight.bold);
     expect((spans[3] as TextSpan).text, ' tail');
-    expect((spans[3] as TextSpan).style?.color, AnsiPalette.foreground);
+    expect((spans[3] as TextSpan).style?.color, AnsiPalette.light.foreground);
   });
 
   test('parseAnsi 支持 90-97 与 256 色', () {
     final spans = parseAnsi('\x1B[91mbright\x1B[0m\x1B[38;5;196mred256\x1B[0m');
-    expect((spans[0] as TextSpan).style?.color, AnsiPalette.bright[1]);
+    expect((spans[0] as TextSpan).style?.color, AnsiPalette.light.bright[1]);
     expect((spans[1] as TextSpan).text, 'red256');
     expect((spans[1] as TextSpan).style?.color, isNotNull);
   });
@@ -31,9 +31,14 @@ void main() {
     final spans = buildLogLineSpans('[INFO] \x1B[33mwarn body\x1B[0m');
     final prefix = spans[0] as TextSpan;
     expect(prefix.text, '[INFO] ');
-    expect(prefix.style?.color, AnsiPalette.levelColors['INFO']);
+    expect(prefix.style?.color, AnsiPalette.light.levelColors['INFO']);
     final body = spans[1] as TextSpan;
     expect(body.text, 'warn body');
-    expect(body.style?.color, AnsiPalette.standard[3]);
+    expect(body.style?.color, AnsiPalette.light.standard[3]);
+  });
+
+  test('深色主题使用亮色终端调色板', () {
+    final spans = parseAnsi('\x1B[1;31mred\x1B[0m', theme: AnsiPalette.dark);
+    expect((spans[0] as TextSpan).style?.color, AnsiPalette.dark.bright[1]);
   });
 }

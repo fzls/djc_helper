@@ -389,7 +389,10 @@ class ConfigSwitchTile extends StatelessWidget {
       title: Text(label, style: const TextStyle(fontSize: 14)),
       subtitle: subtitle == null
           ? null
-          : Text(subtitle!, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+          : Text(
+              subtitle!,
+              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
       value: value,
       onChanged: enabled ? onChanged : null,
     );
@@ -451,7 +454,11 @@ class InfoNote extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12, color: color ?? Colors.black54, height: 1.4),
+        style: TextStyle(
+          fontSize: 12,
+          color: color ?? Theme.of(context).colorScheme.onSurfaceVariant,
+          height: 1.4,
+        ),
       ),
     );
   }

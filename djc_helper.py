@@ -9407,7 +9407,7 @@ class DjcHelper:
     #       从 getUserInfo 中去获取对应任务和奖励的ID
     #   6. 搜索可以找到各个参数设置的地方
     #       payload: {
-    #       type: "".concat
+    #       "type": "".concat
     #   7. 如果有 activitytpl/checkin/pickupTotalReward 和 /checkinPickupTotalReward 两种长起来类似的调用处，前者才是真正的action，不过可以通过后者来观察具体参数是什么
     #   8. 一个查找参数的示例
     #       搜索前缀 luckySignV2/ 找到累计奖励的接口

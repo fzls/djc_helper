@@ -12,34 +12,34 @@ class IMobileBrowser(Protocol):
     current_url: str
 
     def open(self, url: str, user_agent: str = "") -> None:
-        ...
+        pass
 
     def eval_js(self, script: str) -> Any:
-        ...
+        pass
 
     def get_cookies(self, url: str = "") -> list[dict]:
-        ...
+        pass
 
     def get_cookie(self, name: str, url: str = "") -> dict | None:
-        ...
+        pass
 
     def clear_cookies(self) -> None:
-        ...
+        pass
 
     def wait_for_cookie(self, name: str, timeout: float = 15.0, url: str = "") -> dict | None:
-        ...
+        pass
 
     def wait_for_url(self, keyword: str, timeout: float = 60.0) -> bool:
-        ...
+        pass
 
     def open_external_app(self, url: str) -> None:
-        ...
+        pass
 
     def on_resume(self) -> None:
-        ...
+        pass
 
     def quit(self) -> None:
-        ...
+        pass
 
 
 class MobileBrowser:

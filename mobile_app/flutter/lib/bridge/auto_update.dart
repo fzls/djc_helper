@@ -25,14 +25,15 @@ Future<void> runAutoUpdateCheck(
 }) async {
   try {
     final res = _asMap(await runtime.call('update.autoCheck', {'trigger': trigger}));
-    if (res['should_notify'] == true) {
+    final shouldDownload = res['should_download'] == true;
+    if (res['should_notify'] == true || (shouldDownload && Platform.isIOS)) {
       final latest = '${res['latest_version'] ?? ''}';
       if (latest.isNotEmpty && context != null && context.mounted) {
         await _showUpdateNotifyDialog(context, res, host);
       }
       return;
     }
-    if (res['should_download'] != true || Platform.isIOS) return;
+    if (!shouldDownload) return;
     final version = '${res['latest_version'] ?? ''}';
     if (version.isEmpty) return;
     host.addLog('INFO', '自动更新：发现新版本 v$version，开始下载安装包...');

@@ -339,7 +339,7 @@ flutter build appbundle    # 分发
 - **平台隔离（Dart）**：
   - `python_runtime.dart`：iOS 使用 `getApplicationSupportDirectory()` 作为可写数据目录（不放 Documents，避免暴露在「文件」App）；Android 保持 `getApplicationDocumentsDirectory()`。
   - `other_tab.dart`：iOS 隐藏「后台运行与定时」卡片，改为提示「iOS 受系统后台限制，暂不支持后台常驻与定时自动运行」；手动检查更新在 iOS 隐藏「下载并安装新版本」按钮（仅保留前往下载页面）。
-  - `auto_update.dart`：DLC 用户的自动下载安装仅 Android 执行，iOS 与 Android 的非 DLC 用户都会在启动/结束按 `update.autoCheck` 的 `should_notify` 弹出「发现新版本」对话框并可前往下载页。
+  - `auto_update.dart`：Android 的 DLC 用户自动下载并拉起 APK 安装；iOS 的 DLC 用户与所有非 DLC 用户都会在启动/结束按 `update.autoCheck` 结果弹出「发现新版本」对话框并可前往下载页（iOS 不自动安装）。
   - 其余登录 WebView、CookieManager（`flutter_inappwebview`）、二维码扫描（`mobile_scanner`）、配置/付费/公告等页面代码跨平台复用；无原生处理器的方法通道在 iOS 会走 Dart 侧兜底默认值。
 - **原生通道对齐（`ios/Runner/AppDelegate.swift`）**：按 Flutter 3.50 `FlutterImplicitEngineDelegate` + `applicationRegistrar.messenger()` 注册与 Android 一致的 `com.djchelper/native` / `com.djchelper/onekey` 通道：
   - `startForegroundService`/`stopForegroundService` → 申请 `UIApplication.beginBackgroundTask` 后台执行时间并在运行期间 `isIdleTimerDisabled = true` 保持亮屏（对齐 Android 前台服务/常亮思路）；
@@ -369,7 +369,7 @@ flutter build appbundle    # 分发
 
 1. 免费 Apple ID 签名 7 天有效，到期需重新用 Sideloadly 签名安装（目前未配置 AltStore 自动续签）；长期免重签需付费开发者账号（TestFlight / Ad Hoc）。
 2. iOS 无后台常驻/定时运行；运行期间仅通过 `beginBackgroundTask` 申请有限后台时间，息屏或切后台任务可能被系统挂起，需保持 App 在前台（界面已有提示）；后续如需后台可评估 BGTaskScheduler，但无法长时间运行。
-3. 自动更新在 iOS 跳过下载安装（仅手动检查更新并前往下载页面）。
+3. 自动更新在 iOS 不支持应用内下载安装：DLC 与非 DLC 用户启动/结束都会弹「发现新版本」并引导前往下载页，由用户自行重签侧载。
 4. iOS 一键登录已注册 `djcmobile` 回调 scheme 并在 `SceneDelegate`/`AppDelegate` 实现回跳转发（冷启动经 `pendingCallbackUrl` + `getInitialCallbackUrl`，运行中经 `onOneKeyCallback`，Flutter 侧对冷启动回调做了待 WebView 就绪后补发）；仍需在 iPhone 真机验证 iOS 版 QQ 是否遵守 `schemacallback`，不支持时按设计回退账密/扫码。WebView 登录/扫码已真机可用。
 
 ## 16. 分发策略与 CI 自动化（2026-12-28）

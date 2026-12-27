@@ -1310,6 +1310,9 @@ def cmd_update_auto_check(params: dict) -> dict:
             "has_dlc": True,
             "latest_version": check_res.get("latest_version", ""),
             "current_version": check_res.get("current_version", ""),
+            "update_message": check_res.get("update_message", ""),
+            "netdisk_link": check_res.get("netdisk_link", ""),
+            "netdisk_passcode": check_res.get("netdisk_passcode", ""),
         }
 
     # 非 DLC：对齐 PC check_update 的手动更新提示（仅提示并引导跳转下载页，不自动下载安装）

@@ -151,7 +151,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
       await _mainTabsKey.currentState?.startRunFromExternal();
       return;
     }
-    unawaited(runAutoUpdateCheck(_runtime, _host, trigger: 'start'));
+    unawaited(runAutoUpdateCheck(_runtime, _host, trigger: 'start', context: context));
   }
 
   @override
@@ -410,7 +410,7 @@ class _MainTabsState extends State<_MainTabs> {
     } finally {
       await NativeBridge.stopRunService();
       if (mounted) setState(() => _running = false);
-      unawaited(runAutoUpdateCheck(runtime, host, trigger: 'end'));
+      unawaited(runAutoUpdateCheck(runtime, host, trigger: 'end', context: context));
     }
   }
 

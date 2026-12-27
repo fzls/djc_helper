@@ -175,10 +175,40 @@ class CommonConfigTab extends StatelessWidget {
             ],
           ),
         ),
+        SectionCard(
+          title: '并发',
+          child: Column(
+            children: [
+              ConfigSwitchTile(
+                label: '是否启用多账号并发（多进程）',
+                value: common['enable_multiprocessing'] == true,
+                onChanged: (v) {
+                  common['enable_multiprocessing'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigSwitchTile(
+                label: '是否启用活动级并行（超快速模式）',
+                subtitle: '开启后所有账号的各个活动会在同一线程池内并行执行；仅启用多账号并发时，账号间并行但账号内活动串行',
+                value: common['enable_super_fast_mode'] == true,
+                onChanged: (v) {
+                  common['enable_super_fast_mode'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigNumberRow(
+                label: '并发池大小\n0=CPU核数; -1=1/2; -2=1/4; -3=普通模式按账号数、超快速按4×核数; 正整数=固定值',
+                value: (common['multiprocessing_pool_size'] as num?) ?? -1,
+                min: -3,
+                onChanged: (v) => common['multiprocessing_pool_size'] = v.toInt(),
+              ),
+            ],
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(
-            'PC 专属配置项（多进程、Chrome/无头登录、窗口大小、CMD/高DPI、单实例、本地配置备份、日志目录清理）已在移动端隐藏，原值会继续保留在配置文件中。',
+            'PC 专属配置项（Chrome/无头登录、窗口大小、CMD/高DPI、单实例等）已在移动端隐藏，原值会继续保留在配置文件中。',
             style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),

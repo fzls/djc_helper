@@ -80,7 +80,7 @@ import UserNotifications
     nativeChannel = channel
   }
 
-  /// 与 Android 端 com.djchelper/onekey 通道对齐；iOS 端一键登录（wtloginmqq）不可用，保留回调入口
+  /// 与 Android 端 com.djchelper/onekey 通道对齐：接收手机 QQ 一键登录回跳（djcmobile:// 或 ssl.ptlogin2.qq.com/jump）
   private func registerOneKeyChannel(messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "com.djchelper/onekey", binaryMessenger: messenger)
     channel.setMethodCallHandler { [weak self] call, result in
@@ -93,6 +93,26 @@ import UserNotifications
       }
     }
     oneKeyChannel = channel
+  }
+
+  /// 处理 QQ 一键登录回跳 URL，返回是否为需要接管的回调地址（供 SceneDelegate 转发）。
+  /// isInitial 为 true 表示冷启动时由 URL 拉起：先缓存，等 Dart 侧 getInitialCallbackUrl 取走；
+  /// 否则直接推给 Flutter；若 channel 尚未建立同样先缓存。
+  func handleOneKeyCallback(url: URL, isInitial: Bool) -> Bool {
+    guard let scheme = url.scheme?.lowercased() else { return false }
+    let host = url.host?.lowercased() ?? ""
+    let path = url.path
+    let isOneKeyURL = scheme == "djcmobile" || (scheme == "https" && host == "ssl.ptlogin2.qq.com" && path.hasPrefix("/jump"))
+    guard isOneKeyURL else { return false }
+    let raw = url.absoluteString
+    if isInitial {
+      pendingCallbackUrl = raw
+    } else if let channel = oneKeyChannel {
+      channel.invokeMethod("onOneKeyCallback", arguments: raw)
+    } else {
+      pendingCallbackUrl = raw
+    }
+    return true
   }
 
   /// 对齐 Android 前台服务：运行期间申请后台执行时间，并保持屏幕常亮（避免 iOS 息屏后立即挂起任务）

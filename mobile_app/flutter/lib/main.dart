@@ -36,6 +36,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   bool _showingAlert = false;
   bool _ready = false;
   String _initError = '';
+  String? _pendingOneKeyUrl;
 
   @override
   void initState() {
@@ -86,14 +87,22 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     } else {
       return;
     }
+    _pendingOneKeyUrl = targetUrl;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _flushOneKeyCallback());
+    _flushOneKeyCallback();
+  }
+
+  void _flushOneKeyCallback() {
+    final targetUrl = _pendingOneKeyUrl;
+    if (targetUrl == null || !mounted) return;
+    final opener = _host.onOpenUrl;
+    if (opener == null) return;
+    _pendingOneKeyUrl = null;
     _host.addLog('INFO', '收到一键登录回调: $targetUrl');
     _host.webviewVisible.value = true;
-    final opener = _host.onOpenUrl;
-    if (opener != null) {
-      opener(targetUrl, '').catchError((Object e) {
-        _host.addLog('WARN', '载入一键登录回调失败: $e');
-      });
-    }
+    opener(targetUrl, '').catchError((Object e) {
+      _host.addLog('WARN', '载入一键登录回调失败: $e');
+    });
   }
 
   Future<void> _onAlert(String title, String text) async {
@@ -145,6 +154,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   Future<void> _afterReady() async {
     await Future<void>.delayed(const Duration(milliseconds: 500));
     if (!mounted) return;
+    _flushOneKeyCallback();
     final scheduledRun = await NativeBridge.consumeScheduledRun();
     if (scheduledRun) {
       _host.addLog('INFO', '收到定时运行任务，开始运行小助手...');

@@ -6,6 +6,19 @@
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.djchelper.djc_helper_mobile.onekey</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>djcmobile</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>DNF蚊子腿小助手</string>
 	<key>CFBundleExecutable</key>

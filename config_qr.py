@@ -170,8 +170,8 @@ class ConfigQrServer:
         self.payload = payload.encode("utf-8")
         self.token = secrets.token_urlsafe(12)
         self.received = False
-        self._server = None
-        self._thread = None
+        self._server: ThreadingHTTPServer | None = None
+        self._thread: threading.Thread | None = None
 
     def start(self) -> tuple[str, str]:
         payload_bytes = self.payload

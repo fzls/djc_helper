@@ -273,7 +273,7 @@ flutter build appbundle    # 分发
 
 - **平台与工程**：Android 先行（minSdk 23+，targetSdk 36），iOS 后续复用 WKWebView/Cookie 适配；Python 侧继续由 `sync_core.py` 同步 PC 核心源码到 gitignored 的 `mobile_app/python/_core/`，并做依赖闭包自检（当前 40 个模块）。
 - **PC 侧共享/配套改动**：新增 Qt-free `activity_switches.py`、`config_defaults.py`、`config_qr.py`；`config_ui.py` 复用共享默认值填充/开关表并新增二维码导出按钮与对话框；`requirements_z_base.txt` 增加 `qrcode==7.4.2`（pip 会自动安装 `pypng` 等依赖）；按已下线确认将「小酱油周礼包和生日礼包」从 `djc_helper.py` 活跃活动与 `urls.py` 活跃列表移入过期列表。
-- **主界面**：底部为「配置 / 运行与日志」两个 Tab；配置页含「账号 / 公共配置 / 付费相关 / 其他功能」四个 Tab 与底部常驻保存条。运行前自动保存配置；运行中禁止保存配置与导入二维码；Python `ui.alert` 通过 Flutter 弹窗队列展示。
+- **主界面**：底部为「配置 / 运行与日志」两个 Tab；配置页含「账号 / 公共配置 / 付费相关 / 其他功能」四个 Tab 与底部常驻保存条。运行前自动保存配置；运行中禁止保存配置与导入二维码；Python `ui.alert` 通过 Flutter 弹窗队列展示（`HostServer` 入队即返回，不等待用户关闭弹窗，避免后台/定时运行时卡住活动线程）。`MainActivity` 使用 `singleTask` 单实例（桌面图标、定时闹钟、QQ 回调等入口复用同一任务与 FlutterEngine/Python 运行时，避免重复创建运行时互相干扰）。
 - **账号与详情页**：账号 Tab 顶部提供「清除登录状态」「扫码导入配置」，支持添加/删除账号并显示启用状态与登录模式；点击账号进入完整详情表单（基本信息、角色绑定、道聚城、兑换道具、心悦组队、心悦特权专区兑换、dnf助手、漫画、集卡、dnf论坛、心悦app、会员关怀、各类子编辑器与活动开关）。不暴露 uin/skey 手填字段；登录态在运行前自动触发并缓存到本机。
 - **登录模式**：支持 `normal` / `xinyue` / `qzone` / `club_vip` / `iwan` / `supercore` / `djc` / `jinggai` 8 种；`wegame` / `guanjia` 标记为不支持并跳过。`by_hand` 自动迁移为 `qr_login`。
   - 心悦/道聚城/井盖/爱玩/超享玩采用真实页面 OAuth 链路或页面回调：`iwan` 使用 `client_id=101489622` + `redirect_uri=https://iwan.qq.com/login/qqcallback?ru=...`，等待 qqcallback 写入 `vqq_openid`/`vqq_access_token`；`supercore`/`jinggai` 使用嵌套 redirect_uri，先打开活动页预置 `qclogin_state=STATE` Cookie，再让 `qc_redirect`/`qccallback` 页面自行完成 `codeToSession` 并读取 `openid`/`access_token`。
@@ -308,6 +308,9 @@ flutter build appbundle    # 分发
   - 通知栏「停止」动作使用 `PendingIntent.getService(ACTION_STOP)`，与 App 内停止共用 `runtime.stop` 链路；MIUI 通知卡片默认折叠操作按钮，本次真机通过 App 内「停止」完成停止链路验证（通知动作本身待 MIUI 手动展开/后续复测）。
   - **后台/息屏定时（已复测通过）**：授予「显示在其他应用上层」并在 MIUI 开启自启动、省电策略「无限制」后，App 退回后台且息屏时，精确闹钟到点触发——logcat 出现 `START u0 {act=com.djchelper.action.SCHEDULED_RUN ...} (realCallingUid=1000) (BAL_ALLOW_SAW_PERMISSION)`，未再出现 `Background activity launch blocked`；App 自动切到运行页、启动 `DjcRunService` 前台服务（`isForeground=true`、通知栏常驻通知）并执行 `runtime.start`（运行日志出现「开始运行小助手...」与登录流程），随后通过 App 内「停止」中断等待中的登录且服务/通知清除正常。
   - **MIUI 调度现象**：未做 MIUI 权限配置时，GreezeManager 会冻结后台应用并把精确闹钟推迟（logcat：`triggerQuickFreezeMode ... reason=quit`、`FZ uid ... reason=tobg success`、`cached alarm!`，`dumpsys alarm` 曾出现 `whenElapsed +364天`）；完成上述权限配置后仍观察到 MIUI 对一次性精确闹钟存在提前约 1 分钟或延后约 3 分钟的调度行为（`origWhen` 与 `whenElapsed` 存在偏差），但均能自动拉起运行。其他国产 ROM 也可能有类似后台限制，App 内已提供对应权限引导与说明。
+- **最终回归（最新 `config.toml.local`：仅启用大号「风之凌殇」与小号七号，其余 9 个禁用）**：
+  - 用最新 `config.toml.local` 与默认 `config.toml` 合并生成手机配置并推送到设备；账号页显示 11 个账号，仅大号与小号七号为「已启用」。
+  - 修复两处实测暴露的问题后完成两轮完整运行，结果均为 `ok=true, account_count=2, ok_accounts=2, stopped=false`，两个账号各 10 个活动全部 `ok=true`：① 去掉 `taskAffinity=""` 并把 `MainActivity` 改为 `singleTask`——此前从桌面图标或 `am start` 等入口会新建任务/Activity 实例，在同一进程内再次初始化 FlutterEngine/Python 运行时，导致正在运行的任务因 `utils/reference_data` 相对路径失效而失败；改后桌面/`am start` 均复用同一任务与实例（验证 taskId、pid、Python 日志文件均不变）。② `HostServer` 的 `ui.alert` 改为入队即返回——此前 Python 等待弹窗关闭（最长 600s），后台/定时运行无人点「知道了」会卡住活动线程；改后弹窗停留期间运行日志仍持续推进。第二轮完整运行耗时约 4 分钟（首轮约 9 分钟，含弹窗阻塞等待）。
 - **离线/桌面验证**：
   - 三类写路径在桌面隔离 `bootstrap()` 环境并发验证：`with_cache` 20 个并发 key 无丢失且 DB JSON 合法；`DBInterface.update` 40 次并发递增总计 40；`urls.open` 并发原子写最终内容完整、无 `.tmp` 残留。
   - `update.check` 桌面联调成功返回当前/最新版本与网盘链接；`update.autoCheck` 无账号时跳过（`no_accounts`）；真机 APK 下载与系统安装器拉起尚未端到端验证（需远端存在对应 Android 安装包资源并授予「安装未知应用」权限）。
@@ -316,7 +319,7 @@ flutter build appbundle    # 分发
 ### 14.3 遗留与后续
 
 1. 后台/息屏定时已按上述权限配置复测通过；其他国产 ROM 的后台权限引导后续按需补充。
-2. 正式 11 账号配置已恢复到设备；最终构建上的多账号完整回归仍需在人工配合完成验证码的前提下跑完（此前版本已跑通 7/7 账号）。
+2. 设备当前使用最新 `config.toml.local`（仅启用大号与小号七号）并已完成 2/2 账号 10 活动全通过回归；后续如需回归全部账号，可在 `config.toml.local` 中重新启用后复测。
 3. 真机验证自动更新 APK 的 alist/GitHub 下载与 FileProvider 安装器端到端流程。
 4. iOS 适配（WKWebView CookieManager、只读代码目录、后台限制等）。
 5. 一键登录后续探索（若要让用户默认用于自动登录，需要处理 QQ 回调落到浏览器的问题或引导将本应用设为默认浏览器）。

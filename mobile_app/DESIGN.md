@@ -287,9 +287,10 @@ flutter build appbundle    # 分发
   - 安全提示：二维码内容可能包含账号密码/登录票据/临时访问令牌，禁止截图外传。PC 端依赖 `qrcode==7.4.2` 并自动安装 `pypng`/`typing-extensions` 等依赖。
 - **后台运行与定时**：
   - `DjcRunService` 前台服务：运行时显示常驻通知（含「停止」动作，经 `MainActivity.dispatchStopRun` → Flutter `runtime.stop`）、持有 `PARTIAL_WAKE_LOCK`（10h 上限），运行结束/停止后移除通知。
-  - 定时任务：支持多条「时间 + 星期」；`AlarmManager.setExactAndAllowWhileIdle`，无精确闹钟权限时降级为 `setAndAllowWhileIdle` 并引导开启系统精确闹钟设置；使用 `PendingIntent.getActivity` 拉起 `MainActivity` 并传入 `djc_scheduled_run` 标记，Flutter 就绪后自动切到运行页并调用 `runtime.start`。
+  - 定时任务：支持多条「时间 + 星期」；`AlarmManager.setExactAndAllowWhileIdle`，无精确闹钟权限时降级为 `setAndAllowWhileIdle` 并引导开启系统精确闹钟设置；使用 `PendingIntent.getActivity` 拉起 `MainActivity` 并传入 `djc_scheduled_run` 标记，Flutter 就绪后自动切到运行页并调用 `runtime.start`。`PendingIntent.getActivity` 在 Android 14+ 通过 `ActivityOptions.setPendingIntentCreatorBackgroundActivityStartMode` 显式选择启用（API 34+ `ALLOWED`，API 36+ `ALLOW_ALWAYS`）。
+  - 后台拉起界面的系统限制：Android 14+ 默认拦截后台通过 PendingIntent 启动 Activity（logcat：`Background activity launch blocked`），需同时满足系统豁免条件；清单已声明 `SYSTEM_ALERT_WINDOW`，用户授予「显示在其他应用上层」后由系统以 `BAL_ALLOW_SAW_PERMISSION` 允许定时闹钟从后台/息屏拉起 `MainActivity`。
   - 每次启动 App 以及定时触发后都会重新计算并注册下一次闹钟（一次性闹钟重排）；`BootReceiver` 监听 `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` / `TIME_SET` / `TIMEZONE_CHANGED` 仅重新注册定时，不做开机自启运行。
-  - 权限引导：通知权限、精确闹钟权限、忽略电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`）及「后台运行权限设置」入口（优先跳转 MIUI 权限编辑/自启动页，失败回退系统应用详情页）。
+  - 权限引导：通知权限、精确闹钟权限、忽略电池优化（`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`）、显示在其他应用上层（`Settings.canDrawOverlays` / `ACTION_MANAGE_OVERLAY_PERMISSION`）及「后台运行权限设置」入口（打开系统应用详情页，失败回退 MIUI 权限编辑页）。
 - **隐私与配置读写**：`allowBackup=false` + `dataExtractionRules` / `fullBackupContent` 排除敏感数据；日志转发去除 ANSI 转义并脱敏敏感字段；三类写路径由 `bootstrap` 安装 `db_lock.install_db_locks`（DBInterface 原子写+锁、`util.with_cache` 锁外网络/锁内合并、`urls.py` 直接写替换为原子临时文件+`os.replace`）。
 
 ### 14.2 真机与离线验证记录（Xiaomi 15 Ultra / Android 17 / arm64-v8a）
@@ -305,7 +306,8 @@ flutter build appbundle    # 分发
   - 前台服务：运行测试账号时 `DjcRunService` 为 `isForeground=true`，通知栏显示常驻通知；App 内「停止」可在约 1s 内中断等待中的登录（日志出现 `已停止登录`），服务与通知随即清除。
   - 精确闹钟：`setExactAndAllowWhileIdle` 注册成功（`exactAllowReason=permission`）；App 处于前台时到点自动拉起运行页、启动前台服务并写入运行日志；触发后自动重排下一次闹钟（验证从当日 18:48 重排到次日 18:48）。
   - 通知栏「停止」动作使用 `PendingIntent.getService(ACTION_STOP)`，与 App 内停止共用 `runtime.stop` 链路；MIUI 通知卡片默认折叠操作按钮，本次真机通过 App 内「停止」完成停止链路验证（通知动作本身待 MIUI 手动展开/后续复测）。
-  - **已知限制（重要）**：Xiaomi HyperOS/MIUI 在 App 退回后台或息屏后会触发 GreezeManager 快速冻结（logcat：`triggerQuickFreezeMode ... reason=quit`、`FZ uid ... reason=tobg success`、`cached alarm!`），导致精确闹钟被系统缓存/推迟（`dumpsys alarm` 曾出现 `whenElapsed +364天`），定时运行不会按点触发。代码已增加忽略电池优化请求、后台权限设置入口和说明；需在系统设置里为应用开启「自启动」、省电策略设为「无限制」并允许「后台弹出界面」后再真机复测。其他国产 ROM 也可能有类似后台限制。
+  - **后台/息屏定时（已复测通过）**：授予「显示在其他应用上层」并在 MIUI 开启自启动、省电策略「无限制」后，App 退回后台且息屏时，精确闹钟到点触发——logcat 出现 `START u0 {act=com.djchelper.action.SCHEDULED_RUN ...} (realCallingUid=1000) (BAL_ALLOW_SAW_PERMISSION)`，未再出现 `Background activity launch blocked`；App 自动切到运行页、启动 `DjcRunService` 前台服务（`isForeground=true`、通知栏常驻通知）并执行 `runtime.start`（运行日志出现「开始运行小助手...」与登录流程），随后通过 App 内「停止」中断等待中的登录且服务/通知清除正常。
+  - **MIUI 调度现象**：未做 MIUI 权限配置时，GreezeManager 会冻结后台应用并把精确闹钟推迟（logcat：`triggerQuickFreezeMode ... reason=quit`、`FZ uid ... reason=tobg success`、`cached alarm!`，`dumpsys alarm` 曾出现 `whenElapsed +364天`）；完成上述权限配置后仍观察到 MIUI 对一次性精确闹钟存在提前约 1 分钟或延后约 3 分钟的调度行为（`origWhen` 与 `whenElapsed` 存在偏差），但均能自动拉起运行。其他国产 ROM 也可能有类似后台限制，App 内已提供对应权限引导与说明。
 - **离线/桌面验证**：
   - 三类写路径在桌面隔离 `bootstrap()` 环境并发验证：`with_cache` 20 个并发 key 无丢失且 DB JSON 合法；`DBInterface.update` 40 次并发递增总计 40；`urls.open` 并发原子写最终内容完整、无 `.tmp` 残留。
   - `update.check` 桌面联调成功返回当前/最新版本与网盘链接；`update.autoCheck` 无账号时跳过（`no_accounts`）；真机 APK 下载与系统安装器拉起尚未端到端验证（需远端存在对应 Android 安装包资源并授予「安装未知应用」权限）。
@@ -313,8 +315,8 @@ flutter build appbundle    # 分发
 
 ### 14.3 遗留与后续
 
-1. 按上述 MIUI 权限配置后复测后台/息屏定时；如仍不稳定，评估 `PendingIntent.getBroadcast` + 前台服务启动或无界面 FlutterEngine 方案，并补充其他 ROM 的后台权限引导。
-2. 恢复正式 11 账号配置后做最终多账号并发完整回归（此前版本已跑通 7/7 账号，需用最终构建再回归一次）。
+1. 后台/息屏定时已按上述权限配置复测通过；其他国产 ROM 的后台权限引导后续按需补充。
+2. 正式 11 账号配置已恢复到设备；最终构建上的多账号完整回归仍需在人工配合完成验证码的前提下跑完（此前版本已跑通 7/7 账号）。
 3. 真机验证自动更新 APK 的 alist/GitHub 下载与 FileProvider 安装器端到端流程。
 4. iOS 适配（WKWebView CookieManager、只读代码目录、后台限制等）。
 5. 一键登录后续探索（若要让用户默认用于自动登录，需要处理 QQ 回调落到浏览器的问题或引导将本应用设为默认浏览器）。

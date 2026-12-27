@@ -8,7 +8,9 @@ on:
     branches:
       - workbuddy/mobile-feasibility
     paths:
-      - 'mobile_app/**'
+      - 'mobile_app/python/**'
+      - 'mobile_app/build/**'
+      - 'mobile_app/flutter/**'
       - '.github/workflows/ios_unsigned_build.yml'
 
 jobs:

@@ -1,16 +1,39 @@
 package com.djchelper.djc_helper_mobile
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var oneKeyChannel: MethodChannel? = null
+    private var nativeChannel: MethodChannel? = null
     private var pendingCallbackUrl: String? = null
+    private var pendingScheduledRun: Boolean = false
+
+    companion object {
+        @Volatile
+        private var stopRunListener: (() -> Unit)? = null
+
+        fun dispatchStopRun() {
+            val listener = stopRunListener ?: return
+            Handler(Looper.getMainLooper()).post { listener() }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
         oneKeyChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.djchelper/onekey")
         oneKeyChannel?.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -22,12 +45,83 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
-        handleIntent(intent)
+
+        nativeChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.djchelper/native")
+        nativeChannel?.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "consumeScheduledRun" -> {
+                    val value = pendingScheduledRun
+                    pendingScheduledRun = false
+                    result.success(value)
+                }
+                "startForegroundService" -> {
+                    stopRunListener = {
+                        nativeChannel?.invokeMethod("onStopRequested", null)
+                    }
+                    val intent = Intent(this, DjcRunService::class.java)
+                    ContextCompat.startForegroundService(this, intent)
+                    result.success(true)
+                }
+                "stopForegroundService" -> {
+                    stopService(Intent(this, DjcRunService::class.java))
+                    result.success(true)
+                }
+                "installApk" -> {
+                    val filepath = call.argument<String>("filepath") ?: ""
+                    result.success(installApk(filepath))
+                }
+                "getSchedules" -> result.success(ScheduleScheduler.getSchedulesRaw(this))
+                "saveSchedules" -> {
+                    val json = call.argument<String>("json") ?: "[]"
+                    result.success(ScheduleScheduler.saveSchedules(this, json))
+                }
+                "canScheduleExactAlarms" -> result.success(ScheduleScheduler.canScheduleExactAlarms(this))
+                "openExactAlarmSettings" -> {
+                    openExactAlarmSettings()
+                    result.success(true)
+                }
+                "requestNotificationPermission" -> {
+                    requestNotificationPermission()
+                    result.success(hasNotificationPermission())
+                }
+                "hasNotificationPermission" -> result.success(hasNotificationPermission())
+                "canInstallPackages" -> result.success(canInstallPackages())
+                else -> result.notImplemented()
+            }
+        }
+
+        if (isScheduledRunIntent(intent)) {
+            pendingScheduledRun = true
+            intent?.removeExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN)
+        }
+        handleOneKeyCallbackIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (isScheduledRunIntent(intent)) {
+            intent.removeExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN)
+            val channel = nativeChannel
+            if (channel != null) {
+                channel.invokeMethod("onScheduledRun", null)
+            } else {
+                pendingScheduledRun = true
+            }
+        }
+        handleOneKeyCallbackIntent(intent)
+    }
+
+    override fun onDestroy() {
+        stopRunListener = null
+        super.onDestroy()
+    }
+
+    private fun isScheduledRunIntent(intent: Intent?): Boolean {
+        return intent?.getBooleanExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN, false) == true
+    }
+
+    private fun handleOneKeyCallbackIntent(intent: Intent?) {
         val url = extractCallbackUrl(intent) ?: return
         val channel = oneKeyChannel
         if (channel != null) {
@@ -37,13 +131,73 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun handleIntent(intent: Intent?) {
-        val url = extractCallbackUrl(intent) ?: return
-        pendingCallbackUrl = url
-    }
-
     private fun extractCallbackUrl(intent: Intent?): String? {
         val data = intent?.data ?: return null
         return if (data.scheme == "djcmobile") data.toString() else null
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2001)
+        }
+    }
+
+    private fun openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        try {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(fallback)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun canInstallPackages(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return packageManager.canRequestPackageInstalls()
+    }
+
+    private fun installApk(filepath: String): Boolean {
+        if (filepath.isEmpty()) return false
+        val file = File(filepath)
+        if (!file.exists()) return false
+        if (!canInstallPackages()) {
+            try {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(settingsIntent)
+            } catch (_: Exception) {
+            }
+            return false
+        }
+        return try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 }

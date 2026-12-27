@@ -78,7 +78,7 @@ def _local_modules() -> set[str]:
 def _collect_closure(local_mods: set[str]) -> set[str]:
     """从业务根模块 + 移动端适配层顶层 import 出发，按顶层 import 收集闭包。"""
     # bootstrap/runtime 为了注入顺序把业务 import 放在函数内，因此显式列出业务根模块
-    business_roots = {"djc_helper", "config", "main_def", "activity_switches", "config_defaults"}
+    business_roots = {"djc_helper", "config", "main_def", "activity_switches", "config_defaults", "config_qr"}
     visited: set[str] = set()
     queue: list[Path] = [REPO_ROOT / f"{m}.py" for m in business_roots if m in local_mods]
     for path in (PYTHON_APP / "main.py", *list((PYTHON_APP / "mobile_adapter").glob("*.py"))):

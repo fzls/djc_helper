@@ -10,3 +10,4 @@ psutil==5.9.5
 # re: do not use leancloud 2.9.12, which will crash after pack with pyinstaller
 leancloud==2.9.11
 werkzeug<2.0.0
+qrcode==7.4.2

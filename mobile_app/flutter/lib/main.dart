@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'bridge/host_server.dart';
-import 'bridge/python_runtime.dart';
+import 'bridge/auto_update.dart';
 import 'bridge/debug_runner.dart';
+import 'bridge/host_server.dart';
+import 'bridge/native_bridge.dart';
+import 'bridge/python_runtime.dart';
 import 'ui/config_page.dart';
 import 'webview/login_webview.dart';
 
@@ -25,6 +27,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   final HostServer _host = HostServer();
   late final PythonRuntime _runtime = PythonRuntime(_host);
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  final GlobalKey<_MainTabsState> _mainTabsKey = GlobalKey<_MainTabsState>();
   final List<Map<String, String>> _pendingAlerts = [];
   static const MethodChannel _oneKeyChannel = MethodChannel('com.djchelper/onekey');
   bool _showingAlert = false;
@@ -35,6 +38,14 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   void initState() {
     super.initState();
     _host.onAlert = _onAlert;
+    NativeBridge.setMethodCallHandler((call) async {
+      if (call.method == 'onStopRequested') {
+        _mainTabsKey.currentState?.stopRunFromExternal();
+      } else if (call.method == 'onScheduledRun') {
+        _mainTabsKey.currentState?.startRunFromExternal();
+      }
+      return null;
+    });
     _initOneKeyChannel();
     _startRuntime();
   }
@@ -121,10 +132,23 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
       await _runtime.waitReady();
       if (mounted) setState(() => _ready = true);
       unawaited(runPendingDebugTasks(_host, _runtime));
+      unawaited(_afterReady());
     } catch (e) {
       if (mounted) setState(() => _initError = '$e');
       _host.addLog('ERROR', '运行时启动失败: $e');
     }
+  }
+
+  Future<void> _afterReady() async {
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    final scheduledRun = await NativeBridge.consumeScheduledRun();
+    if (scheduledRun) {
+      _host.addLog('INFO', '收到定时运行任务，开始运行小助手...');
+      await _mainTabsKey.currentState?.startRunFromExternal();
+      return;
+    }
+    unawaited(runAutoUpdateCheck(_runtime, _host, trigger: 'start'));
   }
 
   @override
@@ -176,7 +200,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                         ),
                       )
                     else
-                      const _MainTabs(),
+                      _MainTabs(key: _mainTabsKey),
                     // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
                     // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
                     Positioned(
@@ -292,15 +316,31 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
 }
 
 class _MainTabs extends StatefulWidget {
-  const _MainTabs();
+  const _MainTabs({super.key});
 
   @override
   State<_MainTabs> createState() => _MainTabsState();
 }
 
 class _MainTabsState extends State<_MainTabs> {
+  final GlobalKey<ConfigPageState> _configKey = GlobalKey<ConfigPageState>();
   int _index = 0;
   bool _running = false;
+
+  Future<void> startRunFromExternal() async {
+    if (!mounted) return;
+    setState(() => _index = 1);
+    final host = _InheritedHost.of(context);
+    final runtime = _InheritedRuntime.of(context);
+    await _startRun(host, runtime, autoSave: false);
+  }
+
+  Future<void> stopRunFromExternal() async {
+    if (!mounted) return;
+    final host = _InheritedHost.of(context);
+    final runtime = _InheritedRuntime.of(context);
+    await _stopRun(host, runtime);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -312,7 +352,7 @@ class _MainTabsState extends State<_MainTabs> {
           child: IndexedStack(
             index: _index,
             children: [
-              ConfigPage(runtime: runtime),
+              ConfigPage(key: _configKey, runtime: runtime, running: _running),
               _buildLogPage(host, runtime),
             ],
           ),
@@ -329,31 +369,70 @@ class _MainTabsState extends State<_MainTabs> {
     );
   }
 
+  Future<void> _startRun(HostServer host, PythonRuntime runtime, {bool autoSave = true}) async {
+    if (_running) return;
+    if (autoSave) {
+      final configState = _configKey.currentState;
+      if (configState != null) {
+        host.addLog('INFO', '运行前自动保存配置...');
+        final saved = await configState.saveConfig(showMessage: false);
+        if (!saved) {
+          host.addLog('ERROR', '配置保存失败，已取消运行');
+          return;
+        }
+      }
+    }
+    if (!mounted) return;
+    await NativeBridge.requestNotificationPermission();
+    await NativeBridge.startRunService();
+    if (!mounted) return;
+    setState(() => _running = true);
+    try {
+      host.addLog('INFO', '开始运行小助手...');
+      final res = await runtime.call('runtime.start');
+      host.addLog('INFO', '运行结果: $res');
+    } catch (e) {
+      host.addLog('ERROR', '运行失败: $e');
+    } finally {
+      await NativeBridge.stopRunService();
+      if (mounted) setState(() => _running = false);
+      unawaited(runAutoUpdateCheck(runtime, host, trigger: 'end'));
+    }
+  }
+
+  Future<void> _stopRun(HostServer host, PythonRuntime runtime) async {
+    host.addLog('WARN', '请求停止运行...');
+    try {
+      final res = await runtime.call('runtime.stop');
+      host.addLog('INFO', '停止结果: $res');
+    } catch (e) {
+      host.addLog('ERROR', '停止失败: $e');
+    }
+  }
+
   Widget _buildLogPage(HostServer host, PythonRuntime runtime) {
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              onPressed: _running
-                  ? null
-                  : () async {
-                      setState(() => _running = true);
-                      try {
-                        host.addLog('INFO', '开始运行小助手...');
-                        final res = await runtime.call('runtime.start');
-                        host.addLog('INFO', '运行结果: $res');
-                      } catch (e) {
-                        host.addLog('ERROR', '运行失败: $e');
-                      } finally {
-                        setState(() => _running = false);
-                      }
-                    },
-              icon: const Icon(Icons.play_circle),
-              label: Text(_running ? '运行中...' : '运行小助手'),
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: _running ? null : () => _startRun(host, runtime),
+                  icon: const Icon(Icons.play_circle),
+                  label: Text(_running ? '运行中...' : '运行小助手'),
+                ),
+              ),
+              if (_running) ...[
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => _stopRun(host, runtime),
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  label: const Text('停止'),
+                ),
+              ],
+            ],
           ),
         ),
         Expanded(

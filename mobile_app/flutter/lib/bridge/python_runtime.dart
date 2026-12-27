@@ -42,8 +42,10 @@ class PythonRuntime {
         'DJC_MOBILE_CONFIG_TEMPLATE': templatePath,
         'DJC_MOBILE_APP_DIR': mobileAppDir,
       },
-    ).then((_) {
-      host.addLog('WARN', 'Python 运行时已退出');
+    ).then((result) {
+      if (result != null) {
+        host.addLog('ERROR', 'Python 启动失败: $result');
+      }
     }).catchError((Object e) {
       host.addLog('ERROR', 'Python 运行时异常退出: $e');
     });

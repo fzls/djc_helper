@@ -39,6 +39,12 @@ def main() -> None:
     except Exception as e:  # noqa: BLE001
         msg = f"Python 运行时启动失败: {e}\n{traceback.format_exc()}"
         try:
+            crash_dir = os.environ.get("DJC_MOBILE_DATA_DIR") or os.getcwd()
+            with open(os.path.join(crash_dir, "python_startup_error.txt"), "w", encoding="utf-8") as f:
+                f.write(msg)
+        except Exception:
+            pass
+        try:
             print(msg, file=sys.stderr)
         except Exception:
             pass

@@ -1,0 +1,258 @@
+import 'package:flutter/material.dart';
+
+import 'config_widgets.dart';
+
+class CommonConfigTab extends StatelessWidget {
+  final JsonMap raw;
+  final VoidCallback onChanged;
+
+  const CommonConfigTab({super.key, required this.raw, required this.onChanged});
+
+  static String _listToStr(dynamic value) {
+    if (value is List) return value.map((e) => '$e').join(',');
+    return '${value ?? ''}';
+  }
+
+  static List<String> _strToList(String text) {
+    final trimmed = text.trim().replaceAll(RegExp(r'^[,\s]+|[,\s]+$'), '');
+    if (trimmed.isEmpty) return <String>[];
+    return trimmed.split(',').map((e) => e.trim()).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final common = ensureMap(raw, 'common');
+
+    return ListView(
+      padding: const EdgeInsets.only(top: 6, bottom: 24),
+      children: [
+        SectionCard(
+          title: '角色绑定与同步',
+          child: Column(
+            children: [
+              ConfigSwitchTile(
+                label: '尝试自动绑定新活动',
+                value: common['try_auto_bind_new_activity'] == true,
+                onChanged: (v) {
+                  common['try_auto_bind_new_activity'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigSwitchTile(
+                label: '是否强制与道聚城的绑定角色同步',
+                value: common['force_sync_bind_with_djc'] == true,
+                onChanged: (v) {
+                  common['force_sync_bind_with_djc'] = v;
+                  onChanged();
+                },
+              ),
+            ],
+          ),
+        ),
+        SectionCard(
+          title: '集卡',
+          child: Column(
+            children: [
+              ConfigTextField(
+                label: '自动赠送卡片的目标QQ数组',
+                value: _listToStr(common['auto_send_card_target_qqs']),
+                helper: '这些QQ将接收来自其他QQ赠送的卡片，使用英文逗号分开，示例：123, 456, 789',
+                onChanged: (v) => common['auto_send_card_target_qqs'] = _strToList(v),
+              ),
+              ConfigSwitchTile(
+                label: '集卡赠送次数耗尽后，是否尝试通过索取的方式来赠送卡片',
+                value: common['enable_send_card_by_request'] == true,
+                onChanged: (v) {
+                  common['enable_send_card_by_request'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigSwitchTile(
+                label: '是否在活动最后一天消耗所有卡牌来抽奖（若还有卡）',
+                value: common['cost_all_cards_and_do_lottery_on_last_day'] == true,
+                onChanged: (v) {
+                  common['cost_all_cards_and_do_lottery_on_last_day'] = v;
+                  onChanged();
+                },
+              ),
+            ],
+          ),
+        ),
+        SectionCard(
+          title: '心悦相关',
+          child: Column(
+            children: [
+              ConfigTextField(
+                label: '心悦集卡赠送卡片目标QQ',
+                value: '${common['xinyue_send_card_target_qq'] ?? ''}',
+                helper: '这个QQ将接收来自其他QQ赠送的卡片',
+                digitsOnly: true,
+                onChanged: (v) => common['xinyue_send_card_target_qq'] = v,
+              ),
+              ConfigNumberRow(
+                label: '心悦战场固定队默认配置数目\n（修改后下次启动会尝试扩张到设定的数目）',
+                value: (common['xinyue_fixed_team_default_team_count'] as num?) ?? 5,
+                min: 1,
+                onChanged: (v) => common['xinyue_fixed_team_default_team_count'] = v.toInt(),
+              ),
+              ..._buildFixedTeams(common),
+            ],
+          ),
+        ),
+        SectionCard(
+          title: '更新',
+          child: Column(
+            children: [
+              ConfigSwitchTile(
+                label: '启动时检查更新',
+                value: common['check_update_on_start'] == true,
+                onChanged: (v) {
+                  common['check_update_on_start'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigSwitchTile(
+                label: '结束前检查更新',
+                value: common['check_update_on_end'] == true,
+                onChanged: (v) {
+                  common['check_update_on_end'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigSwitchTile(
+                label: '自动更新（需要购买DLC才可生效）',
+                value: common['auto_update_on_start'] == true,
+                onChanged: (v) {
+                  common['auto_update_on_start'] = v;
+                  onChanged();
+                },
+              ),
+            ],
+          ),
+        ),
+        SectionCard(
+          title: '其他',
+          child: Column(
+            children: [
+              ConfigSwitchTile(
+                label: '全部账号运行完毕后再次领取编年史任务奖励',
+                subtitle: '当本地两个号设置为搭档时可以领取到对方的经验，无需再运行一次',
+                value: common['try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once'] == true,
+                onChanged: (v) {
+                  common['try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once'] = v;
+                  onChanged();
+                },
+              ),
+              ConfigNumberRow(
+                label: '提前多少天提示付费过期',
+                value: (common['notify_pay_expired_in_days'] as num?) ?? 7,
+                min: 0,
+                onChanged: (v) => common['notify_pay_expired_in_days'] = v.toInt(),
+              ),
+              ConfigNumberRow(
+                label: 'HTTP超时（秒）',
+                value: (common['http_timeout'] as num?) ?? 10,
+                min: 1,
+                onChanged: (v) => common['http_timeout'] = v.toInt(),
+              ),
+              ConfigDropdownField<String>(
+                label: '日志级别',
+                value: '${common['log_level'] ?? 'info'}',
+                items: const ['debug', 'info', 'warning', 'error', 'critical']
+                    .map((e) => DropdownMenuItem(value: e, child: Text(e)))
+                    .toList(),
+                onChanged: (v) => common['log_level'] = v ?? 'info',
+              ),
+              const Divider(),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('重试配置', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                ),
+              ),
+              ..._buildRetry(common),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            'PC 专属配置项（多进程、Chrome/无头登录、窗口大小、CMD/高DPI、单实例、本地配置备份、日志目录清理）已在移动端隐藏，原值会继续保留在配置文件中。',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildFixedTeams(JsonMap common) {
+    final teams = ensureList(common, 'fixed_teams');
+    final widgets = <Widget>[];
+    for (var i = 0; i < teams.length; i++) {
+      final team = asJsonMap(teams[i]);
+      widgets.add(const Divider());
+      widgets.add(
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '心悦战场固定队 - ${team['id'] ?? i + 1}',
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            ),
+          ),
+        ),
+      );
+      widgets.add(
+        ConfigSwitchTile(
+          label: '启用',
+          value: team['enable'] == true,
+          onChanged: (v) {
+            team['enable'] = v;
+            onChanged();
+          },
+        ),
+      );
+      widgets.add(
+        ConfigTextField(
+          label: '队伍id（仅用于本地区分用）',
+          value: '${team['id'] ?? ''}',
+          onChanged: (v) => team['id'] = v,
+        ),
+      );
+      widgets.add(
+        ConfigTextField(
+          label: '成员（必须是两个，使用英文逗号分隔）',
+          value: _listToStr(team['members']),
+          onChanged: (v) => team['members'] = _strToList(v),
+        ),
+      );
+    }
+    return widgets;
+  }
+
+  List<Widget> _buildRetry(JsonMap common) {
+    final retry = ensureMap(common, 'retry');
+    return [
+      ConfigNumberRow(
+        label: '请求间隔时间（秒）',
+        value: (retry['request_wait_time'] as num?) ?? 2,
+        min: 0,
+        onChanged: (v) => retry['request_wait_time'] = v.toInt(),
+      ),
+      ConfigNumberRow(
+        label: '最大重试次数',
+        value: (retry['max_retry_count'] as num?) ?? 3,
+        min: 0,
+        onChanged: (v) => retry['max_retry_count'] = v.toInt(),
+      ),
+      ConfigNumberRow(
+        label: '重试间隔时间（秒）',
+        value: (retry['retry_wait_time'] as num?) ?? 5,
+        min: 0,
+        onChanged: (v) => retry['retry_wait_time'] = v.toInt(),
+      ),
+    ];
+  }
+}

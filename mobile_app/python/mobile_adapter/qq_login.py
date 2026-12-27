@@ -719,15 +719,18 @@ class QQLogin:
             self._log(f"井盖杯 code 换取结果解析异常: {e}")
         return lr
 
-    def _read_cookie_map(self, browser: MobileBrowser) -> dict:
+    def _read_cookie_map(self, browser: MobileBrowser, url: str = "") -> dict:
         try:
-            return {c["name"]: c["value"] for c in browser.get_cookies() if c.get("name")}
+            cookies = browser.get_cookies(url) if url else browser.get_cookies()
+            return {c["name"]: c["value"] for c in cookies if c.get("name")}
         except Exception as e:  # noqa: BLE001
             self._log(f"读取 Cookie 失败: {e}")
             return {}
 
-    def _collect_cookies_once(self, browser: MobileBrowser, lr: LoginResult, mappings: list[tuple[str, str]]) -> bool:
-        cookies = self._read_cookie_map(browser)
+    def _collect_cookies_once(
+        self, browser: MobileBrowser, lr: LoginResult, mappings: list[tuple[str, str]], cookie_url: str = ""
+    ) -> bool:
+        cookies = self._read_cookie_map(browser, url=cookie_url)
         all_filled = True
         for cookie_name, field_name in mappings:
             if getattr(lr, field_name, ""):
@@ -748,7 +751,7 @@ class QQLogin:
             deadline = time.time() + 6
             mappings = [("p_skey", "p_skey"), ("vuserid", "vuserid")]
             while time.time() < deadline:
-                if self._collect_cookies_once(browser, lr, mappings):
+                if self._collect_cookies_once(browser, lr, mappings, cookie_url=s_url):
                     break
                 time.sleep(0.5)
         except Exception as e:  # noqa: BLE001
@@ -759,7 +762,7 @@ class QQLogin:
                 browser.open(url, visible=False)
                 deadline = time.time() + 12
                 while time.time() < deadline:
-                    if self._collect_cookies_once(browser, lr, mappings):
+                    if self._collect_cookies_once(browser, lr, mappings, cookie_url=url):
                         break
                     time.sleep(0.5)
             except Exception as e:  # noqa: BLE001

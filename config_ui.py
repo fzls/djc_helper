@@ -12,6 +12,7 @@ from datetime import datetime
 import requests
 
 import config_defaults
+import config_qr
 from activity_switches import (
     act_category_to_act_desc_switch_list,
     expired_act_category_to_act_desc_switch_list,
@@ -83,10 +84,11 @@ import os.path
 from io import StringIO
 from traceback import print_tb
 
-from PyQt5.QtCore import QCoreApplication, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QIcon
+from PyQt5.QtCore import QCoreApplication, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtGui import QIcon, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -490,6 +492,90 @@ class NoticeUi(QFrame):
         self.update_current_notice()
 
 
+class ConfigQrDialog(QDialog):
+    def __init__(self, parent, qr_text: str, info_text: str, server=None):
+        super().__init__(parent)
+        self.setWindowTitle("手机扫码导入配置")
+        self.server = server
+
+        layout = QVBoxLayout(self)
+
+        title_label = QLabel("请使用手机版小助手扫描下方二维码导入配置")
+        title_label.setAlignment(Qt.AlignHCenter)
+        title_font = title_label.font()
+        title_font.setPointSize(12)
+        title_font.setBold(True)
+        title_label.setFont(title_font)
+        layout.addWidget(title_label)
+
+        self.image_label = QLabel()
+        self.image_label.setAlignment(Qt.AlignHCenter)
+        try:
+            import qrcode
+
+            qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=1, border=2)
+            qr.add_data(qr_text)
+            qr.make(fit=True)
+            matrix = qr.get_matrix()
+            modules = len(matrix)
+            scale = max(2, 600 // max(modules, 1))
+            size = modules * scale
+            image = QImage(size, size, QImage.Format_RGB32)
+            image.fill(Qt.white)
+            painter = QPainter(image)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(Qt.black)
+            for row_idx, row in enumerate(matrix):
+                for col_idx, value in enumerate(row):
+                    if value:
+                        painter.drawRect(col_idx * scale, row_idx * scale, scale, scale)
+            painter.end()
+            self.image_label.setPixmap(QPixmap.fromImage(image))
+        except Exception as e:  # noqa: BLE001
+            self.image_label.setText(f"生成二维码失败: {e}\n请确认已安装 requirements.txt 中的 qrcode 依赖")
+        layout.addWidget(self.image_label)
+
+        info_label = QLabel(info_text)
+        info_label.setWordWrap(True)
+        info_label.setAlignment(Qt.AlignHCenter)
+        layout.addWidget(info_label)
+
+        self.status_label = QLabel("等待手机扫描并拉取配置..." if server is not None else "配置数据已直接包含在二维码中")
+        self.status_label.setAlignment(Qt.AlignHCenter)
+        self.status_label.setStyleSheet("color: DarkCyan;")
+        layout.addWidget(self.status_label)
+
+        btn_close = create_pushbutton("关闭")
+        btn_close.clicked.connect(self.accept)
+        layout.addWidget(btn_close, alignment=Qt.AlignHCenter)
+
+        self.timer = None
+        if server is not None:
+            self.timer = QTimer(self)
+            self.timer.setInterval(300)
+            self.timer.timeout.connect(self._check_received)
+            self.timer.start()
+
+        self.resize(660, 760)
+
+    def _check_received(self):
+        if self.server is not None and self.server.received:
+            self.status_label.setText("手机已拉取配置，可关闭本窗口")
+            self.status_label.setStyleSheet("color: DarkGreen;")
+            if self.timer is not None:
+                self.timer.stop()
+
+    def accept(self):
+        if self.timer is not None:
+            self.timer.stop()
+        super().accept()
+
+    def closeEvent(self, event):
+        if self.timer is not None:
+            self.timer.stop()
+        super().closeEvent(event)
+
+
 class ConfigUi(QFrame):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -572,9 +658,53 @@ class ConfigUi(QFrame):
             )
             report_click_event("save_config")
 
+    def export_config_qr(self):
+        try:
+            cfg = self.to_config()
+            self.remove_dynamic_attrs(cfg)
+            self.save_config(cfg)
+            payload = config_qr.encode_config(cfg)
+        except Exception as e:  # noqa: BLE001
+            show_message("生成失败", f"生成配置二维码失败:\n{e}")
+            return
+
+        server = None
+        if len(payload) <= config_qr.DIRECT_QR_MAX_CHARS:
+            qr_text = payload
+            info_text = (
+                "当前配置较小，配置数据已直接包含在二维码中，手机与电脑无需连接同一局域网。\n\n"
+                "注意：二维码包含账号密码/登录票据等敏感信息，请勿截图外传。"
+            )
+        else:
+            server = config_qr.ConfigQrServer(payload)
+            try:
+                qr_text, addr = server.start()
+            except Exception as e:  # noqa: BLE001
+                server = None
+                show_message("启动传输服务失败", f"当前配置较大，需要通过局域网传输，但临时服务启动失败:\n{e}")
+                return
+            warning = ""
+            if addr.startswith("127.0.0.1"):
+                warning = "\n未检测到可用的局域网地址，请检查电脑网络连接！"
+            info_text = (
+                f"当前配置较大，已在本机启动临时局域网传输服务（{addr}）。\n"
+                "请确保手机与电脑连接同一 Wi-Fi/局域网，再用手机版小助手扫描二维码。\n"
+                "若 Windows 弹出防火墙提示，请允许 Python/小助手访问网络。\n"
+                "关闭本窗口后二维码立即失效。\n\n"
+                "注意：二维码包含访问令牌，配置内含账号密码/登录票据等敏感信息，请勿截图外传。"
+                f"{warning}"
+            )
+
+        dialog = ConfigQrDialog(self, qr_text, info_text, server)
+        try:
+            dialog.exec_()
+        finally:
+            if server is not None:
+                server.stop()
+        report_click_event("export_config_qr")
+
     def open_backups(self):
         config_backup_dir = get_config_backup_dir()
-
         show_message(
             "使用说明",
             (
@@ -615,17 +745,24 @@ class ConfigUi(QFrame):
         btn_load = create_pushbutton("读取配置", "Aquamarine")
         btn_save = create_pushbutton("保存配置", "Aquamarine")
         btn_open_backups = create_pushbutton("查看配置备份", "LawnGreen")
+        btn_export_config_qr = create_pushbutton(
+            "手机扫码导入配置",
+            "Gold",
+            "点击显示当前配置的二维码，手机版点击「扫码导入配置」扫描后即可导入当前完整配置",
+        )
 
         btn_load_old_version.clicked.connect(self.load_old_version)
         btn_load.clicked.connect(self.restart_to_load)
         btn_save.clicked.connect(self.save)
         btn_open_backups.clicked.connect(self.open_backups)
+        btn_export_config_qr.clicked.connect(self.export_config_qr)
 
         layout = QHBoxLayout()
         layout.addWidget(btn_load_old_version)
         layout.addWidget(btn_load)
         layout.addWidget(btn_save)
         layout.addWidget(btn_open_backups)
+        layout.addWidget(btn_export_config_qr)
         top_layout.addLayout(layout)
         top_layout.addWidget(QHLine())
 

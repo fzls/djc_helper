@@ -105,7 +105,12 @@ class _LoginWebViewState extends State<LoginWebView> {
         final uri = navigationAction.request.url;
         if (uri == null) return NavigationActionPolicy.ALLOW;
         final scheme = uri.scheme.toLowerCase();
-        // 普通网页请求放行；其余自定义 scheme（wtloginmqq://、mqqapi://、mqq://、qq:// 等）都是要拉起外部 App
+        // 网页中间跳转页常用 mqqapi://forward/url 试图拉起 QQ 浏览器；WebView 已共享 CookieManager，无需拉起外部 App
+        if (scheme == 'mqqapi' && uri.host == 'forward') {
+          widget.host.addLog('INFO', '忽略中间页拉起 QQ 跳转: $uri');
+          return NavigationActionPolicy.CANCEL;
+        }
+        // 普通网页请求放行；其余自定义 scheme（wtloginmqq://、mqq://、qq:// 等）都是要拉起外部 App
         const webSchemes = {'http', 'https', 'about', 'data', 'blob', 'javascript', 'file'};
         if (!webSchemes.contains(scheme)) {
           widget.host.addLog('INFO', '拦截外部跳转(${uri.scheme}): $uri');

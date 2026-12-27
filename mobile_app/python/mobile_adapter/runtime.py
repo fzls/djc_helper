@@ -306,6 +306,73 @@ def cmd_config_new_account(params: dict) -> dict:
     return {"account": _account_to_raw(acc)}
 
 
+def cmd_config_import_from_qr(params: dict) -> dict:
+    """导入电脑配置工具生成的二维码内容：支持直接 payload 与 djcconfig:// 局域网临时服务。"""
+    import config_qr
+
+    with _STATE_LOCK:
+        running = bool(_STATE["running"])
+    if running:
+        raise RuntimeError("任务运行中，禁止导入配置")
+
+    text = str(params.get("text") or "").strip()
+    if not text:
+        raise ValueError("二维码内容为空")
+
+    payload_text = text
+    if text.startswith("djcconfig://"):
+        from urllib.parse import urlparse
+
+        parsed = urlparse(text)
+        host = parsed.hostname or ""
+        port = parsed.port
+        if not host or not port:
+            raise ValueError("无效的配置二维码链接")
+        fetch_url = f"http://{host}:{port}{parsed.path or '/'}"
+        try:
+            import requests
+
+            resp = requests.get(fetch_url, timeout=15)
+            if resp.status_code != 200:
+                raise RuntimeError(f"HTTP {resp.status_code}")
+            payload_text = resp.text.strip()
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"从电脑拉取配置失败，请确认手机与电脑在同一局域网且二维码窗口未关闭: {e}") from e
+    elif text.startswith("http://") or text.startswith("https://"):
+        try:
+            import requests
+
+            resp = requests.get(text, timeout=15)
+            if resp.status_code != 200:
+                raise RuntimeError(f"HTTP {resp.status_code}")
+            payload_text = resp.text.strip()
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"从链接拉取配置失败: {e}") from e
+
+    minimal = config_qr.decode_payload(payload_text)
+    merged = config_qr.merge_minimal_into_default(minimal)
+    cfg = _normalize_config(merged)
+    err = _config_check_error(cfg)
+    if err:
+        raise ValueError(f"导入配置校验失败: {err}")
+    _apply_display_defaults(cfg, save_mode=True)
+    out_raw = _config_to_raw(cfg)
+    try:
+        text_content = toml.dumps(out_raw)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"导入配置无法序列化为 TOML: {e}") from e
+    _atomic_write_text(_config_path(), text_content)
+
+    import config as config_mod
+
+    config_mod.load_config(reset_before_load=True)
+    return {
+        "ok": True,
+        "account_count": len(cfg.account_configs),
+        "account_names": [acc.name for acc in cfg.account_configs],
+    }
+
+
 def cmd_config_meta(params: dict) -> dict:
     import game_info
     from config_cloud import config_cloud
@@ -330,6 +397,9 @@ def cmd_config_meta(params: dict) -> dict:
     return {
         "version": now_version,
         "ver_time": ver_time,
+        "defaultAccount": "123456789",
+        "defaultUin": "o123456789",
+        "arkLotteryActId": 10018,
         "servers": servers,
         "mobileGames": mobile_games,
         "accountLoginModes": [
@@ -359,6 +429,7 @@ def cmd_config_meta(params: dict) -> dict:
             "enablePayDirectly": bool(cloud.enable_pay_directly),
             "showCardSecretFirst": bool(cloud.show_card_secret_first),
             "enableAlipayRedpacket": bool(cloud.enable_alipay_redpacket),
+            "enableRecommendReward": bool(cloud.enable_recommend_reward),
             "autoUpdaterDlcPurchaseUrl": cloud.auto_updater_dlc_purchase_url,
             "payByMonthPurchaseUrl": cloud.pay_by_month_purchase_url,
         },
@@ -603,6 +674,16 @@ def _run_accounts(params: dict | None = None) -> dict:
                     results.append({"account": a.name, "ok": False, "error": str(e), "activities": []})
 
     ok_accounts = sum(1 for r in results if r.get("ok"))
+    if (
+        getattr(cfg.common, "try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once", False)
+        and not _STOP_EVENT.is_set()
+    ):
+        try:
+            from main_def import try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once
+
+            try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once(cfg, buy_info)
+        except Exception as e:  # noqa: BLE001
+            _bridge_log("WARN", f"全部账号运行后再次领取编年史奖励失败: {e}")
     return {
         "ok": True,
         "account_count": len(ready_accounts),
@@ -740,6 +821,53 @@ def cmd_update_check(params: dict) -> dict:
             result["has_dlc"] = False
             result["dlc_check_error"] = str(e)
     return result
+
+
+def cmd_update_auto_check(params: dict) -> dict:
+    """App 内自动更新检查：需开启自动更新与对应时机的检查开关、且已购买自动更新DLC时才返回需要下载。"""
+    import config as config_mod
+
+    _refresh_global_config_if_idle()
+    cfg = config_mod.config()
+    trigger = str(params.get("trigger") or "start")
+    common = cfg.common
+    if not bool(getattr(common, "auto_update_on_start", True)):
+        return {"ok": True, "should_download": False, "skipped": True, "reason": "auto_update_disabled"}
+    check_flag = bool(common.check_update_on_start) if trigger == "start" else bool(common.check_update_on_end)
+    if not check_flag:
+        return {"ok": True, "should_download": False, "skipped": True, "reason": "check_disabled"}
+
+    qq_accounts = _collect_qq_accounts(cfg)
+    try:
+        from main_def import has_buy_auto_updater_dlc
+
+        has_dlc = bool(has_buy_auto_updater_dlc(qq_accounts))
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"自动更新：查询DLC权限失败: {e}")
+        return {"ok": True, "should_download": False, "error": str(e)}
+    if not has_dlc:
+        return {"ok": True, "should_download": False, "skipped": True, "reason": "no_dlc"}
+
+    try:
+        check_res = cmd_update_check({"withDlc": False})
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"自动更新：检查更新失败: {e}")
+        return {"ok": True, "should_download": False, "error": str(e)}
+
+    need_update = bool(check_res.get("need_update")) and bool(check_res.get("latest_version"))
+    if need_update:
+        _bridge_log(
+            "INFO",
+            f"自动更新：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
+        )
+    return {
+        "ok": True,
+        "should_download": need_update,
+        "need_update": need_update,
+        "has_dlc": True,
+        "latest_version": check_res.get("latest_version", ""),
+        "current_version": check_res.get("current_version", ""),
+    }
 
 
 def cmd_update_download_apk(params: dict) -> dict:
@@ -1100,10 +1228,11 @@ def cmd_debug_page_probe(params: dict) -> dict:
 
     url = str(params.get("url") or "")
     wait_s = float(params.get("wait", 8))
-    browser = MobileBrowser()
+    user_agent = str(params.get("user_agent") or "")
+    browser = MobileBrowser(user_agent=user_agent)
     info: dict = {"requested_url": url}
     try:
-        browser.open(url)
+        browser.open(url, user_agent=user_agent)
         time.sleep(wait_s)
         info["url"] = browser.current_url
         try:
@@ -1138,6 +1267,7 @@ def cmd_debug_login(params: dict) -> dict:
     login_mode = str(params.get("login_mode") or acc.login_mode or "auto_login")
     pt_mode = str(params.get("pt_mode") or "normal")
     ql = mobile_qq.QQLogin(cfg.common, window_index=1)
+    ql.TRY_ONE_KEY = bool(params.get("one_key", True))
     try:
         if login_mode == "qr_login":
             lr = ql.qr_login(pt_mode, name=acc.name, account=ai.account)
@@ -1150,6 +1280,12 @@ def cmd_debug_login(params: dict) -> dict:
             "p_skey_len": len(lr.p_skey or ""),
             "apps_p_skey_len": len(lr.apps_p_skey or ""),
             "openid_len": len(lr.openid or ""),
+            "common_openid_len": len(lr.common_openid or ""),
+            "common_access_token_len": len(lr.common_access_token or ""),
+            "xinyue_openid_len": len(lr.xinyue_openid or ""),
+            "xinyue_access_token_len": len(lr.xinyue_access_token or ""),
+            "iwan_openid_len": len(lr.iwan_openid or ""),
+            "iwan_access_token_len": len(lr.iwan_access_token or ""),
             "access_token_len": len(lr.common_access_token or ""),
             "vuserid_set": bool(lr.vuserid),
         }
@@ -1171,13 +1307,14 @@ def cmd_debug_run_js(params: dict) -> dict:
     wait = float(params.get("wait", 4))
     js = str(params.get("js") or "")
     after = float(params.get("after", 4))
-    browser = MobileBrowser()
+    user_agent = str(params.get("user_agent") or "")
+    browser = MobileBrowser(user_agent=user_agent)
     out: dict = {"name": params.get("name", "")}
     try:
         if params.get("clear", True):
             browser.clear_cookies()
         if url:
-            browser.open(url)
+            browser.open(url, user_agent=user_agent)
             time.sleep(wait)
         out["js_result"] = browser.eval_js(js) if js else None
         if after > 0:
@@ -1202,6 +1339,29 @@ def cmd_debug_run_js(params: dict) -> dict:
         browser.quit()
 
 
+def cmd_debug_cookies(params: dict) -> dict:
+    """调试用：读取指定 URL 在 WebView CookieManager 中的 Cookie 名/域名/长度（不返回明文）。"""
+    from .browser import MobileBrowser
+
+    url = str(params.get("url") or "")
+    browser = MobileBrowser()
+    try:
+        cookies = browser.get_cookies(url)
+        return {
+            "ok": True,
+            "url": url,
+            "cookies": [
+                {"name": c.get("name", ""), "domain": c.get("domain", ""), "len": len(c.get("value", ""))}
+                for c in cookies
+            ],
+        }
+    finally:
+        try:
+            browser.quit()
+        except Exception:
+            pass
+
+
 def cmd_debug_hint(params: dict) -> dict:
     """调试用：直接展示/清除登录页提示横幅（用于验证提示 UI）。"""
     text = str(params.get("text") or "")
@@ -1221,11 +1381,13 @@ def register_handlers() -> None:
     bridge.register("config.switches", cmd_config_switches)
     bridge.register("config.meta", cmd_config_meta)
     bridge.register("config.newAccount", cmd_config_new_account)
+    bridge.register("config.importFromQr", cmd_config_import_from_qr)
     bridge.register("config.queryRoles", cmd_config_query_roles)
     bridge.register("config.parseDnfHelperUrl", cmd_config_parse_dnf_helper_url)
     bridge.register("login.clearStatus", cmd_login_clear_status)
     bridge.register("notice.list", cmd_notice_list)
     bridge.register("update.check", cmd_update_check)
+    bridge.register("update.autoCheck", cmd_update_auto_check)
     bridge.register("update.downloadApk", cmd_update_download_apk)
     bridge.register("pay.serverCheck", cmd_pay_server_check)
     bridge.register("pay.buyByCard", cmd_pay_buy_by_card)
@@ -1239,6 +1401,7 @@ def register_handlers() -> None:
     bridge.register("debug.pageProbe", cmd_debug_page_probe)
     bridge.register("debug.runJs", cmd_debug_run_js)
     bridge.register("debug.login", cmd_debug_login)
+    bridge.register("debug.cookies", cmd_debug_cookies)
     bridge.register("debug.hint", cmd_debug_hint)
 
 

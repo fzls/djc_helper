@@ -62,6 +62,18 @@ if ! command -v flutter >/dev/null 2>&1; then
   exit 1
 fi
 
+if [ "$MODE" = "release" ]; then
+  # 解析 release 签名：环境变量 / mobile_app/flutter/android/key.properties / 后台仓库 android_signing/
+  if ! SIGNING_ENV="$("$PYTHON_BIN" "$MOBILE_APP/build/resolve_android_signing.py" | tr -d '\r')"; then
+    exit 1
+  fi
+  while IFS='=' read -r SIGN_KEY SIGN_VALUE; do
+    if [ -n "$SIGN_KEY" ]; then
+      export "$SIGN_KEY=$SIGN_VALUE"
+    fi
+  done <<<"$SIGNING_ENV"
+fi
+
 # 1. 同步核心源码 + 资源 + 清洗后的首启模板 + 闭包自检
 "$PYTHON_BIN" "$MOBILE_APP/build/sync_core.py"
 
@@ -95,25 +107,6 @@ dart run serious_python:main package ../python -p Android \
 
 # 3. 构建 APK
 if [ "$MODE" = "release" ]; then
-  KEY_PROPS="$FLUTTER_APP/android/key.properties"
-  if [ ! -f "$KEY_PROPS" ]; then
-    if [ -z "${ANDROID_KEYSTORE_PATH:-}" ] || [ -z "${ANDROID_KEYSTORE_PASSWORD:-}" ] || [ -z "${ANDROID_KEY_ALIAS:-}" ] || [ -z "${ANDROID_KEY_PASSWORD:-}" ]; then
-      cat >&2 <<'EOF'
-[错误] 未找到 Android release 签名配置，无法构建正式 release APK。
-请任选一种方式配置（密钥不要提交到 git）：
-  1) 生成并写入 mobile_app/flutter/android/key.properties：
-       storeFile=/绝对路径/djc_helper_release.jks
-       storePassword=你的密码
-       keyAlias=你的别名
-       keyPassword=你的密码
-     可运行 bash mobile_app/build/generate_android_keystore.sh 生成 keystore 与配置。
-  2) 或设置环境变量：
-       ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD
-EOF
-      exit 1
-    fi
-  fi
-
   # 版本号与 version.py 的 now_version 对齐（App 内更新检查比较的就是 now_version）
   VERSION_LINE="$("$PYTHON_BIN" "$MOBILE_APP/build/get_app_version.py")"
   read -r APP_VERSION APP_BUILD_NUMBER <<<"$VERSION_LINE"

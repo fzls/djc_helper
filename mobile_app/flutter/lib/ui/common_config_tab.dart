@@ -226,6 +226,7 @@ class CommonConfigTab extends StatelessWidget {
             ],
           ),
         ),
+        _buildLoginSection(context, common),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(
@@ -234,6 +235,26 @@ class CommonConfigTab extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildLoginSection(BuildContext context, JsonMap common) {
+    final login = ensureMap(common, 'login');
+    return SectionCard(
+      title: '登录',
+      child: Column(
+        children: [
+          ConfigSwitchTile(
+            label: '自动登录时尝试手机 QQ 一键登录',
+            subtitle: '关闭后自动登录直接使用账号密码；复用 PC 的「自动登录模式尝试点击头像登录」开关（默认开启）',
+            value: login['enable_auto_click_avatar_in_auto_login'] != false,
+            onChanged: (v) {
+              login['enable_auto_click_avatar_in_auto_login'] = v;
+              onChanged();
+            },
+          ),
+        ],
+      ),
     );
   }
 

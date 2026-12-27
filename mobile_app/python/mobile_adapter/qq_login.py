@@ -302,6 +302,13 @@ class QQLogin:
         except Exception as e:  # noqa: BLE001
             return f"<页面状态读取失败: {e}>"
 
+    def _should_try_one_key(self) -> bool:
+        """复用 PC 的「自动登录模式尝试点击头像登录」开关（默认 True）控制是否尝试手机 QQ 一键登录。"""
+        if not self.TRY_ONE_KEY:
+            return False
+        login_cfg = getattr(self.cfg, "login", None)
+        return bool(getattr(login_cfg, "enable_auto_click_avatar_in_auto_login", True))
+
     def _try_one_key(self, browser: MobileBrowser) -> str:
         """通过 wtloginmqq 拉起手机 QQ 一键授权；QQ 回调 djcmobile:// 后由 Flutter 载入 https 回调页完成登录。"""
         import hashlib
@@ -1047,9 +1054,9 @@ class QQLogin:
             time.sleep(2.0)
             self._log(f"{self.name} 登录页已打开: {self._page_info(browser)}")
             if auto:
-                # 优先尝试手机 QQ 一键登录；页面尚未就绪/不可用时回退账密登录
+                # 优先尝试手机 QQ 一键登录；页面尚未就绪/不可用或用户在公共配置关闭该开关时回退账密登录
                 one_key_status = "disabled"
-                if self.TRY_ONE_KEY:
+                if self._should_try_one_key():
                     for attempt in range(1, 4):
                         one_key_status = self._try_one_key(browser)
                         self._log(f"一键登录尝试第{attempt}次: {one_key_status}")

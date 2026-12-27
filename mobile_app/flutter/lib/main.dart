@@ -9,6 +9,7 @@ import 'bridge/host_server.dart';
 import 'bridge/native_bridge.dart';
 import 'bridge/python_runtime.dart';
 import 'ui/config_page.dart';
+import 'util/ansi_text.dart';
 import 'webview/login_webview.dart';
 
 void main() {
@@ -441,7 +442,12 @@ class _MainTabsState extends State<_MainTabs> {
             ],
           ),
         ),
-        Expanded(child: _LogListView(host: host)),
+        Expanded(
+          child: ColoredBox(
+            color: AnsiPalette.background,
+            child: _LogListView(host: host),
+          ),
+        ),
       ],
     );
   }
@@ -533,7 +539,12 @@ class _LogListViewState extends State<_LogListView> {
       itemCount: lines.length,
       itemBuilder: (context, i) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        child: Text(lines[i], style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+        child: Text.rich(
+          TextSpan(
+            style: consoleBaseStyle,
+            children: buildLogLineSpans(lines[i]),
+          ),
+        ),
       ),
     );
   }

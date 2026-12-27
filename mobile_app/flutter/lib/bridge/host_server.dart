@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'native_bridge.dart';
+import '../util/ansi_text.dart';
 
 /// Python 侧通过本地 HTTP JSON-RPC 调用 Flutter 宿主能力。
 class HostServer {
@@ -38,17 +39,18 @@ class HostServer {
     _server!.listen(_handleRequest);
   }
 
-  void addLog(String level, String text) {
-    final line = '[$level] $text';
+  void addLog(String level, String text, {bool raw = false}) {
+    final line = raw ? text : '[$level] $text';
     _logBuffer.add(line);
     if (_logBuffer.length > 1000) {
       _logBuffer.removeRange(0, _logBuffer.length - 1000);
     }
     logs.value = List<String>.from(_logBuffer);
     if (logFilePath.isNotEmpty) {
-      // 调试用：同步追加到文件，方便 adb 直接读取运行日志
+      // 调试用：同步追加到文件，方便 adb 直接读取运行日志；落盘文件保留纯文本，去掉 ANSI 颜色码
       try {
-        File(logFilePath).writeAsStringSync('${DateTime.now().toIso8601String()} $line\n', mode: FileMode.append);
+        File(logFilePath)
+            .writeAsStringSync('${DateTime.now().toIso8601String()} ${stripAnsi(line)}\n', mode: FileMode.append);
       } catch (_) {}
     }
   }
@@ -83,7 +85,7 @@ class HostServer {
         addLog('INFO', 'Python 运行时已就绪 (port=$port)');
         return true;
       case 'runtime.log':
-        addLog(p['level'] as String? ?? 'INFO', p['text'] as String? ?? '');
+        addLog(p['level'] as String? ?? 'INFO', p['text'] as String? ?? '', raw: p['formatted'] == true);
         return true;
       case 'runtime.print':
         addLog('PRINT', p['text'] as String? ?? '');

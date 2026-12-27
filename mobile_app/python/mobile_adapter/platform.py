@@ -30,7 +30,10 @@ def _atomic_write_text(path: str, text: str, encoding: str = "utf-8") -> None:
 
 
 _SENSITIVE_PATTERNS = [
-    re.compile(r"(?i)(skey|p_skey|apps_p_skey|password|access_token|qc_k)\s*[:=]\s*[^&;,}\s\"']+"),
+    # NOTE: 允许 key 与 value 之间夹带 ANSI 转义，且 value 不吞掉随后的重置码（keep_ansi=True 时仍能正确脱敏并保留配色）
+    re.compile(
+        r"(?i)((?:skey|p_skey|apps_p_skey|password|access_token|qc_k)\s*[:=]\s*(?:\x1b\[[0-9;]*m)*)[^&;,}\s\"'\x1b]+"
+    ),
     re.compile(r"(?i)(cookies?\s*=\s*)\{[^}]*\}"),
 ]
 _ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
@@ -40,43 +43,69 @@ class MobileExit(Exception):
     """替代 PC 的 pause_and_exit / sys.exit，避免杀死内嵌 Python 运行时。"""
 
 
-def sanitize(text: str) -> str:
-    text = _ANSI_PATTERN.sub("", text)
+def strip_ansi(text: str) -> str:
+    return _ANSI_PATTERN.sub("", text)
+
+
+def sanitize(text: str, keep_ansi: bool = False) -> str:
+    """脱敏。日志通道 keep_ansi=True 以保留 color()/colorlog 的颜色；弹窗等纯文本场景默认去掉 ANSI。"""
+    if not keep_ansi:
+        text = strip_ansi(text)
     for pat in _SENSITIVE_PATTERNS:
-        text = pat.sub(lambda m: m.group(0).split("=")[0].split(":")[0] + "=***", text)
+        text = pat.sub(lambda m: m.group(1) + "***", text)
     return text
 
 
-def _emit_log(level: str, text: str) -> None:
+def _emit_log(level: str, text: str, formatted: bool = False) -> None:
     try:
-        call("runtime.log", {"level": level, "text": sanitize(text)}, timeout=10)
+        call(
+            "runtime.log",
+            {"level": level, "text": sanitize(text, keep_ansi=True), "formatted": formatted},
+            timeout=10,
+        )
     except Exception:
         pass
 
 
 def _emit_print(text: str) -> None:
     try:
-        call("runtime.print", {"text": sanitize(text)}, timeout=10)
+        call("runtime.print", {"text": sanitize(text, keep_ansi=True)}, timeout=10)
     except Exception:
         pass
 
 
 class _BridgeLogHandler:
-    """轻量 logging.Handler，避免依赖 colorlog 之外的东西。"""
+    """把 root logger 记录按 PC 控制台同款格式（含 ANSI 颜色）转发到 Flutter 日志页。"""
 
     def __init__(self) -> None:
         import logging
 
+        self._formatter: Any = None
         self._handler = logging.Handler()
         self._handler.emit = self.emit  # type: ignore[method-assign]
         self._handler.setLevel(logging.INFO)
 
+    def _get_formatter(self) -> Any:
+        if self._formatter is None:
+            # 与 PC log.py 的 consoleHandler 共用同一个 ColoredFormatter：
+            # 时间/文件名/函数名/行号的紫色前缀 + 按日志级别着色 + 消息内 color() 的 ANSI 颜色
+            from log import consoleLogFormatter
+
+            self._formatter = consoleLogFormatter
+        return self._formatter
+
     def emit(self, record: Any) -> None:
         try:
-            msg = record.getMessage()
-            _emit_log(record.levelname, msg)
+            fmt = self._get_formatter()
+            if fmt is not None:
+                _emit_log(record.levelname, fmt.format(record), formatted=True)
+            else:
+                _emit_log(record.levelname, record.getMessage())
         except Exception:
-            pass
+            try:
+                _emit_log(record.levelname, record.getMessage())
+            except Exception:
+                pass
 
     def install(self) -> None:
         import logging
@@ -91,6 +120,7 @@ class _BridgeStdout:
 
     def write(self, s: str) -> int:
         try:
+            # 回显给底层 stderr/stdout 时去掉 ANSI，避免在 logcat 中显示为乱码转义序列
             self._stream.write(sanitize(s))
         except Exception:
             pass

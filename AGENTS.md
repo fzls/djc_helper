@@ -23,7 +23,7 @@
 - `config.py` 的 `load_config` 默认依次加载 `config.toml`、可选的 `config.toml.local`，再应用 `util.get_config_from_env` 选出的首个非空 `DJC_HELPER_CONFIG_*` 配置，Docker 也走这条路径。字段合并和列表重建见 `data_struct.ConfigInterface.auto_update_config`。
 - 云配置由 `config_cloud.py` 的 `load_config_cloud` 单独加载，先读下载目录中的 `config.cloud.toml`，再尝试异步更新供下次使用。
 - 配置工具会将合并结果写回受 Git 跟踪、随包发布的 `config.toml`。用脱敏的临时副本验证保存，隔离本地覆盖文件和环境配置，避免把真实账号或凭据写进提交和发布包。
-- 移动端配置保存在 `DJC_MOBILE_DATA_DIR`（Android 为应用文档目录下的 `djc_helper_data`，iOS 为 Application Support），首次启动由 `mobile_app/flutter/assets/config.mobile.template.toml` seed 出 `config.toml`，可通过 PC 配置工具二维码导入（`config_qr.py`）。配置保存前会备份到 `config_backups/`（保留最近 10 份；`config.toml` 缺失时从最新备份恢复）。
+- 移动端配置保存在 `DJC_MOBILE_DATA_DIR`（Android 为应用文档目录下的 `djc_helper_data`，iOS 为 Application Support），首次启动由 `mobile_app/flutter/assets/config.mobile.template.toml` seed 出 `config.toml`，可通过 PC 配置工具二维码导入（`config_qr.py`）。配置保存前会备份到 `config_backups/`（保留最近 10 份；`config.toml` 缺失时从最新备份恢复）；「其他功能 → 配置备份管理」支持立即备份与恢复任意备份（恢复前会先自动备份当前配置并重新加载）。
 - 主题等本机 UI 偏好保存在应用数据目录的 `ui_settings.json`，不写入 `config.toml`，不随配置二维码导入导出。
 
 ## 移动端（Android / iOS）

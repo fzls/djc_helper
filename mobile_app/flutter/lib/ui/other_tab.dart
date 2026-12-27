@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../bridge/native_bridge.dart';
 import '../bridge/python_runtime.dart';
 import '../util/app_settings.dart';
+import 'config_backups_page.dart';
 import 'config_widgets.dart';
 
 class OtherTab extends StatefulWidget {
@@ -630,6 +631,20 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
           icon: Icons.ondemand_video_outlined,
           title: '查看使用教程（视频版）',
           url: '${links['usageVideo'] ?? ''}',
+        ),
+        const Divider(),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
+          child: Text('配置与数据', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        ),
+        ListTile(
+          leading: const Icon(Icons.backup_outlined),
+          title: const Text('配置备份管理'),
+          subtitle: const Text('查看保存配置前自动生成的备份，支持立即备份与恢复任意备份'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => ConfigBackupsPage(runtime: widget.runtime)),
+          ),
         ),
         const Divider(),
         const Padding(

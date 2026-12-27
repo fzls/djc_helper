@@ -669,12 +669,39 @@ def _run_startup_chores(cfg) -> None:
         _bridge_log("WARN", f"清理日志目录失败: {e}")
 
 
+def _backup_dir() -> str:
+    return os.path.join("config_backups")
+
+
+def _list_config_backups() -> list[dict]:
+    backup_dir = _backup_dir()
+    if not os.path.isdir(backup_dir):
+        return []
+    items = []
+    for name in os.listdir(backup_dir):
+        if not name.endswith(".toml"):
+            continue
+        path = os.path.join(backup_dir, name)
+        if not os.path.isfile(path):
+            continue
+        stat = os.stat(path)
+        items.append(
+            {
+                "name": name,
+                "size": stat.st_size,
+                "mtime": datetime.datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
+            }
+        )
+    items.sort(key=lambda item: item["name"], reverse=True)
+    return items
+
+
 def _backup_config_before_save() -> None:
     path = _config_path()
     if not os.path.isfile(path):
         return
     try:
-        backup_dir = os.path.join("config_backups")
+        backup_dir = _backup_dir()
         os.makedirs(backup_dir, exist_ok=True)
         stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         dst = os.path.join(backup_dir, f"config_{stamp}.toml")
@@ -688,6 +715,39 @@ def _backup_config_before_save() -> None:
                 pass
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"备份配置失败: {e}")
+
+
+def cmd_config_list_backups(params: dict) -> dict:
+    return {"ok": True, "backups": _list_config_backups()}
+
+
+def cmd_config_backup_now(params: dict) -> dict:
+    _backup_config_before_save()
+    return {"ok": True, "backups": _list_config_backups()}
+
+
+def cmd_config_restore_backup(params: dict) -> dict:
+    with _STATE_LOCK:
+        if bool(_STATE["running"]):
+            raise RuntimeError("任务运行中，禁止恢复配置备份")
+    name = os.path.basename(str(params.get("name") or "").strip())
+    if not name or not name.endswith(".toml"):
+        raise ValueError("无效的备份文件名")
+    src = os.path.join(_backup_dir(), name)
+    if not os.path.isfile(src):
+        raise FileNotFoundError(f"备份不存在: {name}")
+    try:
+        with open(src, encoding="utf-8") as f:
+            text = f.read()
+        toml.loads(text)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"备份文件无效: {e}") from e
+    _backup_config_before_save()
+    _atomic_write_text(_config_path(), text)
+    import config as config_mod
+
+    config_mod.load_config(reset_before_load=True)
+    return {"ok": True, "name": name, "backups": _list_config_backups()}
 
 
 def _check_djc_role_binding(compat_cfg) -> bool:
@@ -1861,6 +1921,9 @@ def register_handlers() -> None:
     bridge = get_bridge()
     bridge.register("config.get", cmd_config_get)
     bridge.register("config.save", cmd_config_save)
+    bridge.register("config.listBackups", cmd_config_list_backups)
+    bridge.register("config.backupNow", cmd_config_backup_now)
+    bridge.register("config.restoreBackup", cmd_config_restore_backup)
     bridge.register("config.switches", cmd_config_switches)
     bridge.register("config.meta", cmd_config_meta)
     bridge.register("config.newAccount", cmd_config_new_account)

@@ -32,7 +32,13 @@ void main() {
       description: '等待 Python 运行时就绪',
     );
 
-    // 配置页默认渲染（首次安装模板配置，无账号）
+    // 等待配置页完成加载（首次安装为清洗后的模板配置，0 个账号）
+    await _pumpUntilFound(
+      tester,
+      find.text('共 0 个账号'),
+      timeout: const Duration(seconds: 60),
+      description: '等待配置页加载完成',
+    );
     expect(find.text('账号'), findsOneWidget);
     expect(find.text('公共配置'), findsOneWidget);
     expect(find.text('付费相关'), findsOneWidget);

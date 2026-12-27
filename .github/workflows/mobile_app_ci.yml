@@ -108,7 +108,7 @@ jobs:
 
   ios-unsigned-ipa:
     runs-on: macos-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     steps:
       - uses: actions/checkout@v4
@@ -143,25 +143,6 @@ jobs:
             mobile_app/IOS_INSTALL.md
           if-no-files-found: error
           retention-days: 14
-
-  ios-simulator-smoke:
-    runs-on: macos-latest
-    timeout-minutes: 120
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.4'
-          channel: stable
-          cache: true
 
       - name: Run iOS simulator smoke test
         run: bash mobile_app/build/ios_smoke_test.sh

@@ -1,5 +1,6 @@
 package com.djchelper.djc_helper_mobile
 
+import android.app.ActivityOptions
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -90,6 +91,24 @@ object ScheduleScheduler {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_SCHEDULED_RUN, true)
             putExtra(EXTRA_SCHEDULE_ID, id)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Android 14+ 默认阻止后台通过 PendingIntent 启动 Activity；
+            // 定时任务需要显式声明创建者允许后台启动（Android 16+ 使用 ALLOW_ALWAYS）
+            val mode = if (Build.VERSION.SDK_INT >= 36) {
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+            } else {
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            }
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentCreatorBackgroundActivityStartMode(mode)
+            return PendingIntent.getActivity(
+                context,
+                requestCodeFor(id),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                options.toBundle()
+            )
         }
         return PendingIntent.getActivity(
             context,

@@ -92,6 +92,11 @@ class MainActivity : FlutterActivity() {
                     requestIgnoreBatteryOptimizations()
                     result.success(isIgnoringBatteryOptimizations())
                 }
+                "canDrawOverlays" -> result.success(canDrawOverlays())
+                "openOverlaySettings" -> {
+                    openOverlaySettings()
+                    result.success(true)
+                }
                 "openBackgroundSettings" -> result.success(openBackgroundSettings())
                 "canInstallPackages" -> result.success(canInstallPackages())
                 else -> result.notImplemented()
@@ -211,25 +216,29 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun openBackgroundSettings(): Boolean {
-        val candidates = listOf(
-            Intent("miui.intent.action.APP_PERM_EDITOR").apply {
-                setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
-                putExtra("extra_pkgname", packageName)
-                putExtra("extra_package_name", packageName)
-            },
-            Intent().apply {
-                setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
-            }
-        )
-        for (intent in candidates) {
-            try {
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(intent)
-                return true
-            } catch (_: Exception) {
-            }
+    private fun canDrawOverlays(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        return try {
+            Settings.canDrawOverlays(this)
+        } catch (_: Exception) {
+            false
         }
+    }
+
+    private fun openOverlaySettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } catch (_: Exception) {
+            openBackgroundSettings()
+        }
+    }
+
+    private fun openBackgroundSettings(): Boolean {
         return try {
             val details = Intent(
                 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
@@ -238,7 +247,18 @@ class MainActivity : FlutterActivity() {
             startActivity(details)
             true
         } catch (_: Exception) {
-            false
+            try {
+                val fallback = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+                    setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                    putExtra("extra_pkgname", packageName)
+                    putExtra("extra_package_name", packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(fallback)
+                true
+            } catch (_: Exception) {
+                false
+            }
         }
     }
 

@@ -58,6 +58,14 @@ class NativeBridge {
     return (await _invoke<bool>('openBackgroundSettings')) ?? false;
   }
 
+  static Future<bool> canDrawOverlays() async {
+    return (await _invoke<bool>('canDrawOverlays')) ?? true;
+  }
+
+  static Future<void> openOverlaySettings() async {
+    await _invoke<bool>('openOverlaySettings');
+  }
+
   static Future<bool> canInstallPackages() async {
     return (await _invoke<bool>('canInstallPackages')) ?? true;
   }

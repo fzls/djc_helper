@@ -690,8 +690,8 @@ def _backup_config_before_save() -> None:
         _bridge_log("WARN", f"备份配置失败: {e}")
 
 
-def _check_djc_role_binding(compat_cfg) -> None:
-    """移动端版 check_djc_role_binding：仅检查并提示，不阻塞等待用户按键。"""
+def _check_djc_role_binding(compat_cfg) -> bool:
+    """移动端版 check_djc_role_binding：存在未绑定账号时提示并返回 False（对齐 PC 未绑定不继续的语义）。"""
     import djc_helper
     from util import async_message_box, show_head_line
 
@@ -718,15 +718,20 @@ def _check_djc_role_binding(compat_cfg) -> None:
         if not_binded:
             lines = "\n".join(f"- {name}（QQ {qq}）" for name, qq in not_binded)
             msg = (
-                "以下账号未在道聚城绑定【dnf】或【任意手游】角色：\n"
+                "以下账号未在道聚城绑定【dnf】或【任意手游】角色，本次运行已中止：\n"
                 f"{lines}\n\n"
                 "请前往道聚城App绑定对应角色；若该账号不需要道聚城相关功能，可在账号配置中勾选【无法在道聚城绑定dnf】，"
-                "并将【完成礼包达人任务的手游名称】设为【无】，或在【角色绑定】中本地配置领奖角色。"
+                "并将【完成礼包达人任务的手游名称】设为【无】，或在【角色绑定】中本地配置领奖角色；"
+                "完成修改并保存后请重新运行。"
             )
             _bridge_log("WARN", msg)
             async_message_box(msg, "道聚城绑定检查提醒")
+            return False
+        return True
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"道聚城绑定检查失败: {e}")
+        # 检查本身出错（如网络异常）时不阻塞运行，仅记录告警
+        return True
 
 
 def _show_startup_prompts_async(common_cfg) -> None:
@@ -1050,7 +1055,12 @@ def _run_accounts(params: dict | None = None) -> dict:
     compat_cfg = _make_compat_cfg(cfg, ready_accounts)
 
     # 3) 运行前检查与展示（对齐 PC main.py 流程）
-    _check_djc_role_binding(compat_cfg)
+    if not _check_djc_role_binding(compat_cfg):
+        return {
+            "ok": False,
+            "message": "道聚城绑定检查未通过，本次运行已中止；请按提示修正后重新运行",
+            "accounts": results,
+        }
     try:
         main_def.show_buy_info(buy_info, compat_cfg, need_show_message_box=False)
     except Exception as e:  # noqa: BLE001

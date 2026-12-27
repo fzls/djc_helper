@@ -1386,6 +1386,15 @@ def cmd_debug_hint(params: dict) -> dict:
     return {"ok": True, "text": text}
 
 
+def cmd_debug_install_apk(params: dict) -> dict:
+    """调试用：对指定 APK 路径走一次 FileProvider 拉起系统安装器（验证自动更新安装链路）。"""
+    filepath = str(params.get("filepath") or "").strip()
+    if not filepath:
+        raise ValueError("缺少 filepath")
+    ok = bool(call("native.installApk", {"filepath": filepath}, timeout=30))
+    return {"ok": ok, "filepath": filepath}
+
+
 def register_handlers() -> None:
     bridge = get_bridge()
     bridge.register("config.get", cmd_config_get)
@@ -1415,6 +1424,7 @@ def register_handlers() -> None:
     bridge.register("debug.login", cmd_debug_login)
     bridge.register("debug.cookies", cmd_debug_cookies)
     bridge.register("debug.hint", cmd_debug_hint)
+    bridge.register("debug.installApk", cmd_debug_install_apk)
 
 
 def run_forever() -> None:

@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'native_bridge.dart';
+
 /// Python 侧通过本地 HTTP JSON-RPC 调用 Flutter 宿主能力。
 class HostServer {
   HttpServer? _server;
@@ -129,6 +131,8 @@ class HostServer {
       case 'browser.onResume':
         if (onResume != null) await onResume!();
         return true;
+      case 'native.installApk':
+        return await NativeBridge.installApk(p['filepath'] as String? ?? '');
       default:
         throw Exception('未知宿主方法: $method');
     }

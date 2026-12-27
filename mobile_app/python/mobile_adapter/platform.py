@@ -224,6 +224,9 @@ def patch_util_platform_funcs(util: Any) -> None:
     util.get_screen_size = get_screen_size
     util.change_title = change_title
     util.is_windows = lambda: False
+    # 按 PC 打包版口径校验付费资格：移动端以 main.py 启动，sys.argv[0] 以 .py 结尾会让 run_from_src() 返回 True，
+    # 导致 BuyInfo.is_active() 及其它付费判定被当成“源码运行”而全部放行；这里显式关闭该豁免。
+    util.run_from_src = lambda: False
 
 
 def patch_usage_count(usage_count: Any) -> None:

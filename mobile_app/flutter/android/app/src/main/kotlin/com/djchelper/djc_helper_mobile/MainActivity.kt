@@ -94,6 +94,8 @@ class MainActivity : FlutterActivity() {
             pendingScheduledRun = true
             intent?.removeExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN)
         }
+        // 闹钟是一次性的：触发后需要重新计算下一次时间；普通启动时也顺带补注册被系统清理的定时
+        ScheduleScheduler.rescheduleAll(this)
         handleOneKeyCallbackIntent(intent)
     }
 
@@ -102,6 +104,7 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         if (isScheduledRunIntent(intent)) {
             intent.removeExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN)
+            ScheduleScheduler.rescheduleAll(this)
             val channel = nativeChannel
             if (channel != null) {
                 channel.invokeMethod("onScheduledRun", null)

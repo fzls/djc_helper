@@ -20,6 +20,25 @@ from .bridge import call
 # 多账号并发时共享同一块 WebView / CookieManager，登录流程必须全局串行
 _LOGIN_LOCK = threading.RLock()
 
+_STOP_CHECK = None
+
+
+def set_stop_check(fn) -> None:
+    """由 runtime 注入停止条件检查，便于停止按钮/通知中断等待中的登录流程。"""
+    global _STOP_CHECK
+    _STOP_CHECK = fn
+
+
+def _raise_if_stopped() -> None:
+    if _STOP_CHECK is None:
+        return
+    try:
+        stopped = bool(_STOP_CHECK())
+    except Exception:  # noqa: BLE001
+        return
+    if stopped:
+        raise RuntimeError("已停止登录")
+
 
 class LoginResult(ConfigInterface):
     def __init__(
@@ -475,6 +494,7 @@ class QQLogin:
         last_action = 0.0
         url = ""
         while _t.time() < deadline:
+            _raise_if_stopped()
             url = str(browser.current_url or "")
             if "code=" in url and ("qc_redirect" in url or "milo.qq.com" in url):
                 break
@@ -505,6 +525,7 @@ class QQLogin:
             self._log(f"道聚城 JSONP 发起: {browser.eval_js(js)}")
             deadline2 = _t.time() + 12
             while _t.time() < deadline2:
+                _raise_if_stopped()
                 res = browser.eval_js("window.__djcEx ? JSON.stringify(window.__djcEx) : ''")
                 if res:
                     data = json.loads(str(res))
@@ -560,6 +581,7 @@ class QQLogin:
                     chk: dict = {}
                     d3 = _t.time() + 10
                     while _t.time() < d3:
+                        _raise_if_stopped()
                         res2 = browser.eval_js("window.__djcChk ? JSON.stringify(window.__djcChk) : ''")
                         if res2:
                             chk = json.loads(str(res2))
@@ -606,6 +628,7 @@ class QQLogin:
         last_action = 0.0
         url = ""
         while _t.time() < deadline:
+            _raise_if_stopped()
             url = str(browser.current_url or "")
             if "code=" in url and "qc_redirect" in url:
                 break
@@ -635,6 +658,7 @@ class QQLogin:
             self._log(f"心悦 JSONP 发起: {browser.eval_js(js)}")
             deadline2 = _t.time() + 12
             while _t.time() < deadline2:
+                _raise_if_stopped()
                 res = browser.eval_js("window.__xyEx ? JSON.stringify(window.__xyEx) : ''")
                 if res:
                     data = json.loads(str(res))
@@ -706,6 +730,7 @@ class QQLogin:
         last_action = 0.0
         url = ""
         while _t.time() < deadline:
+            _raise_if_stopped()
             url = str(browser.current_url or "")
             if "code=" in url and (
                 "qc_redirect" in url or "milo.qq.com" in url or "iwan.qq.com" in url or "supercore.qq.com" in url
@@ -741,6 +766,7 @@ class QQLogin:
             self._log(f"{label} JSONP 发起: {browser.eval_js(js)}")
             deadline2 = _t.time() + 12
             while _t.time() < deadline2:
+                _raise_if_stopped()
                 res = browser.eval_js("window.__djcOauthEx ? JSON.stringify(window.__djcOauthEx) : ''")
                 if res:
                     data = json.loads(str(res))
@@ -794,6 +820,7 @@ class QQLogin:
         mappings = [("openid", "common_openid"), ("access_token", "common_access_token")]
         cookie_urls = ("https://dnf.qq.com/", LOGIN_URL_TABLE["jinggai"][2])
         while _t.time() < deadline:
+            _raise_if_stopped()
             url = str(browser.current_url or "")
             if lr.common_openid and lr.common_access_token:
                 break
@@ -845,6 +872,7 @@ class QQLogin:
         last_log = 0.0
         mappings = [("vqq_openid", "iwan_openid"), ("vqq_access_token", "iwan_access_token")]
         while _t.time() < deadline:
+            _raise_if_stopped()
             url = str(browser.current_url or "")
             if lr.iwan_openid and lr.iwan_access_token:
                 break
@@ -873,6 +901,7 @@ class QQLogin:
         last_log = 0.0
         mappings = [("openid", "common_openid"), ("access_token", "common_access_token")]
         while _t.time() < deadline:
+            _raise_if_stopped()
             url = str(browser.current_url or "")
             if lr.common_openid and lr.common_access_token:
                 break
@@ -952,6 +981,7 @@ class QQLogin:
             deadline = time.time() + 6
             mappings = [("p_skey", "p_skey"), ("vuserid", "vuserid")]
             while time.time() < deadline:
+                _raise_if_stopped()
                 if self._collect_cookies_once(browser, lr, mappings, cookie_url=s_url):
                     break
                 time.sleep(0.5)
@@ -963,6 +993,7 @@ class QQLogin:
                 browser.open(url, visible=False)
                 deadline = time.time() + 12
                 while time.time() < deadline:
+                    _raise_if_stopped()
                     if self._collect_cookies_once(browser, lr, mappings, cookie_url=url):
                         break
                     time.sleep(0.5)
@@ -1008,6 +1039,7 @@ class QQLogin:
         lr = LoginResult()
         self._hint("")
         try:
+            _raise_if_stopped()
             if login_mode == self.login_mode_supercore:
                 self._prime_milo_login_state(browser, LOGIN_URL_TABLE["supercore"][2], "超享玩")
             elif login_mode == self.login_mode_jinggai:
@@ -1031,6 +1063,7 @@ class QQLogin:
                     self._hint("请在手机 QQ 中确认授权登录（完成后自动继续）；若跳转到浏览器请返回本应用")
                     one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
                     while time.time() < one_key_deadline:
+                        _raise_if_stopped()
                         ck = self._read_cookie_map(browser)
                         if ck.get("skey") and ck.get("uin"):
                             lr.uin = ck.get("uin", "")
@@ -1062,6 +1095,7 @@ class QQLogin:
             resubmit_count = 0
             resubmit_at = time.time() + 15
             while time.time() < deadline and not lr.skey:
+                _raise_if_stopped()
                 ck = {c["name"]: c["value"] for c in browser.get_cookies()}
                 if ck.get("skey") and ck.get("uin"):
                     lr.uin = ck.get("uin", "")

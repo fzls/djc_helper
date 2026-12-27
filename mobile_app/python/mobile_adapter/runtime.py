@@ -636,7 +636,11 @@ def _run_accounts(params: dict | None = None) -> dict:
         else:
             results.append({"account": account.name, "ok": False, "error": msg, "activities": []})
     if not ready_accounts:
+        if _STOP_EVENT.is_set():
+            return {"ok": False, "message": "已停止", "accounts": results}
         return {"ok": False, "message": "所有账号均未完成登录", "accounts": results}
+    if _STOP_EVENT.is_set():
+        return {"ok": False, "message": "已停止", "accounts": results}
 
     # 2) 一次性查询付费信息（与 PC get_user_buy_info(cfg.get_qq_accounts()) 一致）
     qq_accounts = []
@@ -701,6 +705,12 @@ def cmd_runtime_start(params: dict) -> dict:
         _STATE["stopping"] = False
         _STATE["error"] = ""
     _STOP_EVENT.clear()
+    try:
+        import qq_login as mobile_qq
+
+        mobile_qq.set_stop_check(_STOP_EVENT.is_set)
+    except Exception:  # noqa: BLE001
+        pass
     try:
         result = _run_accounts(params)
         with _STATE_LOCK:

@@ -31,6 +31,7 @@ _SENSITIVE_PATTERNS = [
     re.compile(r"(?i)(skey|p_skey|apps_p_skey|password|access_token|qc_k)\s*[:=]\s*[^&;,}\s\"']+"),
     re.compile(r"(?i)(cookies?\s*=\s*)\{[^}]*\}"),
 ]
+_ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 
 
 class MobileExit(Exception):
@@ -38,6 +39,7 @@ class MobileExit(Exception):
 
 
 def sanitize(text: str) -> str:
+    text = _ANSI_PATTERN.sub("", text)
     for pat in _SENSITIVE_PATTERNS:
         text = pat.sub(lambda m: m.group(0).split("=")[0].split(":")[0] + "=***", text)
     return text

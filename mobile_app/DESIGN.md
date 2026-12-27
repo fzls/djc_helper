@@ -326,14 +326,14 @@ flutter build appbundle    # 分发
 1. 后台/息屏定时已按上述权限配置复测通过；其他国产 ROM 的后台权限引导后续按需补充。
 2. 设备当前使用最新 `config.toml.local`（仅启用大号与小号七号）并已完成 2/2 账号 10 活动全通过回归；后续如需回归全部账号，可在 `config.toml.local` 中重新启用后复测。
 3. 自动更新：已在真机验证 `update.autoCheck` 跳过逻辑、`update.downloadApk` 双源失败兜底文案、FileProvider 拉起系统安装器（`InstallPrepareAlertActivity`）；真实下载安装需在 alist/GitHub 发布 Android 安装包资源后复测。
-4. iOS 适配：已完成工程脚手架与平台隔离（见 §15），依赖打包、签名与 iPad 真机验证需在 macOS + Xcode 环境继续。
+4. iOS 适配：已完成工程脚手架、平台隔离与 iPad 真机侧载验证（见 §15）；免费 Apple ID 7 天需重签。
 5. 一键登录后续探索（若要让用户默认用于自动登录，需要处理 QQ 回调落到浏览器的问题或引导将本应用设为默认浏览器）。
 
-## 15. iOS（P3）适配脚手架（2026-12-27，待 macOS 验证）
+## 15. iOS（P3）适配与真机验证（2026-12-27 ~ 12-28）
 
-> 当前开发机为 Windows，无法运行 Xcode/CocoaPods 编译与 iOS 真机测试；本节记录已完成的代码/工程准备与待验证项。
+> 开发机为 Windows：iOS 构建由 GitHub Actions macOS runner 产出未签名 IPA，Windows 上用 Sideloadly + 免费 Apple ID 重签名并通过 USB 侧载到 iPad 真机；本节记录代码准备、侧载步骤与真机回归结果。
 
-### 15.1 已完成
+### 15.1 已完成（工程、平台隔离与构建）
 
 - **工程脚手架**：通过 `flutter create --platforms=ios --org com.djchelper .` 在 `mobile_app/flutter/ios/` 生成 Runner 工程（Bundle ID `com.djchelper.djcHelperMobile`，`IPHONEOS_DEPLOYMENT_TARGET = 15.0`，满足 `serious_python` iOS 15.0 要求）；`.metadata` 增加 ios 平台记录，`analysis_options.yaml` 排除 `ios/**`。
 - **平台隔离（Dart）**：
@@ -350,9 +350,24 @@ flutter build appbundle    # 分发
 - **Info.plist**：`CFBundleDisplayName=DNF蚊子腿小助手`、`NSCameraUsageDescription`（二维码扫描）、`NSAppTransportSecurity.NSAllowsArbitraryLoads=true`、`LSApplicationQueriesSchemes`（mqq/mqqapi/mqqopensdkapi/mqqwpa/wtloginmqq/qq，供外部拉起 QQ）。
 - **构建脚本与 CI**：`mobile_app/build/build_ios.sh`（macOS 用）：`sync_core.py` → `serious_python:main package ../python -p iOS`（`SERIOUS_PYTHON_VERSION=3.12`、`SERIOUS_PYTHON_BUNDLE_ID=com.djchelper.djcHelperMobile`、独立 `build/site-packages-ios` 与 `build/serious_app_ios` 目录）→ `flutter build ios --debug --no-codesign` / `--unsigned-ipa`（release 未签名，打包 `build/ios/ipa_unsigned/djc_helper_mobile_unsigned.ipa`）/ `--ipa`（需签名）。新增 `.github/workflows/ios_unsigned_build.yml`：在 `macos-latest` 上安装 Python 3.12 + Flutter 3.50.4，执行 `build_ios.sh --unsigned-ipa` 并上传未签名 IPA 产物（`workflow_dispatch` 或推送 `workbuddy/mobile-feasibility` 分支时触发），供 Windows 上 AltStore/SideStore 重签名后侧载到 iPad mini。
 
-### 15.2 待 macOS / Xcode 环境验证
+### 15.2 真机侧载与回归记录（iPad / iPadOS 27.2.1，2026-12-28）
 
-1. 首次 `flutter build ios` 的依赖集成（Swift Package Manager / CocoaPods 自动生成）与 `serious_python_darwin` 打包步骤（Python 3.12 stdlib、dart_bridge、`pycryptodome` 等 native wheel 的 iOS xcframework 是否可用）。
-2. 免费侧载流程：将分支推送到 GitHub（仓库需公开，macOS runner 免费；私有仓库按 10 倍分钟计）→ Actions 运行 `Build iOS Unsigned IPA` → 下载 artifact `djc_helper_mobile_ios_unsigned` 中的 `djc_helper_mobile_unsigned.ipa` → Windows 上用 AltStore/SideStore + 免费 Apple ID 重签名安装到 iPad mini（免费账号 7 天有效，需电脑同局域网自动续签；长期/免重签需付费开发者账号 TestFlight/Ad Hoc；iPadOS 需 ≥ 15，mini 4 上限 15、mini 5/6 更稳）。
-3. iPad 真机回归：登录（normal + 8 模式在 WKWebView/CookieManager 下的表现、验证码提示）、活动运行、配置读写、二维码扫码导入、公告/付费页。
-4. iOS 已知限制：无 Android 式后台常驻/定时/悬浮窗/APK 安装能力；`ui.alert` 等已非阻塞；息屏/切后台任务可能被系统挂起（P3 如需后台可评估 BGTaskScheduler，但无法长时间运行）。
+- **构建产物**：推送 `workbuddy/mobile-feasibility` 触发 `Build iOS Unsigned IPA`（`macos-latest` + Python 3.12 + Flutter 3.50.4），成功产出 artifact `djc_helper_mobile_ios_unsigned`（约 25.6MB zip，解压得 `djc_helper_mobile_unsigned.ipa` 约 26.6MB，bundle id `com.djchelper.djcHelperMobile`，版本 0.1.0 build 1，含 `serious_python_darwin` Python 3.12 bundle）。
+- **Windows 侧载环境（踩坑记录）**：
+  - iTunes 12.13.12.3 静默安装（`iTunes64Setup.exe /quiet /norestart`）只装了 iTunes 本体，`Apple Mobile Device Service` 与设备驱动缺失；需从 `iTunes64Setup.exe` 内嵌 CAB（`expand -F:*`）解出 `AppleMobileDeviceSupport64.msi` 并以 `msiexec /i ... /qn` 补装后，服务与 `Apple Mobile Device USB Device` 才正常出现。
+  - iCloudSetup（7.21.0.23）静默安装因自定义动作 `RuniCloudUpgrade`（`iCloud.exe /upgrade`）返回 1722 失败；从 `iCloudSetup.exe` 内嵌 CAB 解出 MSI 后依次安装 `AppleApplicationSupport64.msi`、`AppleApplicationSupport.msi`（32 位，关键）、`Bonjour64.msi`、`iCloud64.msi` 成功（返回 3010，需重启生效）。
+  - Sideloadly v0.80（`SideloadlySetup64.exe /S`，安装到 `%LOCALAPPDATA%\Sideloadly`）以管理员 UAC 启动在本机会秒退，普通权限启动正常；随后选择 `djc_helper_mobile_unsigned.ipa`、设备识别为 `风之凌殇的iPad (27.2.1) 00008110-00064CA60103801E @USB`，填写 Apple ID、输入密码与双重认证验证码后上传安装成功（Sideloadly `installations.db`：`DNF蚊子腿小助手` 0.1.0，签名后 bundle id `com.djchelper.djcHelperMobile.LBZ977R3PX`，Team ID `LBZ977R3PX`，`last_error` 为空）。
+  - iPad 端需「设置 → 通用 → VPN与设备管理 → 开发者 App」信任证书，并在「设置 → 隐私与安全性 → 开发者模式」开启后重启（iPadOS 16+ 必需）。
+- **真机回归**：
+  - 首次启动：弹出本地网络与通知权限（允许），界面正常显示、标签切换正常，状态栏显示「Python 就绪」。
+  - 扫码导入配置：PC 配置工具（隔离目录，最新 `config.toml.local`，仅启用 `风之凌殇` 与 `小号七号`）点击「手机扫码导入配置」，因配置较大走临时局域网服务（`192.168.3.65:7009`，页面显示「手机已拉取配置」）；iPad「配置 → 账号 → 扫码导入配置」相机扫码成功，11 个账号与启用状态正确显示，公共配置/付费相关/其他功能标签页渲染正常。
+  - 完整运行：点击「运行小助手」，期间正常弹出 QQ 登录页并完成人机验证（与 Android 一致）；运行结果 `ok=True, account_count=2, ok_accounts=['小号七号', '风之凌殇'], failed_accounts=[]`，两个账号全部活动成功；`修行奖励领取-*` 返回 1003「抱歉，奖励已领取」为重复领取的正常提示。
+  - 日志页：默认自动跟随最新日志，上翻暂停、滑回底部恢复；右下角跳到最上/最下按钮正常。
+  - 其他功能页：显示版本 v22.17.3 2026.12.26；后台运行与定时正确显示 iOS 系统限制提示；「检查更新」仅提示前往下载页面手动更新，不提供 App 内安装。
+
+### 15.3 已知限制与后续
+
+1. 免费 Apple ID 签名 7 天有效，到期需重新用 Sideloadly 签名安装（目前未配置 AltStore 自动续签）；长期免重签需付费开发者账号（TestFlight / Ad Hoc）。
+2. iOS 无后台常驻/定时运行；运行期间仅通过 `beginBackgroundTask` 申请有限后台时间，息屏或切后台任务可能被系统挂起，需保持 App 在前台（界面已有提示）；后续如需后台可评估 BGTaskScheduler，但无法长时间运行。
+3. 自动更新在 iOS 跳过下载安装（仅手动检查更新并前往下载页面）。
+4. iOS 一键登录暂未实现回跳（`getInitialCallbackUrl` 入口保留）；WebView 登录/扫码已真机可用。

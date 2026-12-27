@@ -388,7 +388,8 @@ class _MainTabsState extends State<_MainTabs> {
       }
     }
     if (!mounted) return;
-    await NativeBridge.requestNotificationPermission();
+    // 通知权限弹窗不应阻塞运行（iOS 上 requestAuthorization 会等待用户点击；未授权也不影响运行）
+    unawaited(NativeBridge.requestNotificationPermission());
     await NativeBridge.startRunService();
     if (!mounted) return;
     setState(() => _running = true);

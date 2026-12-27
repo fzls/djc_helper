@@ -12,8 +12,10 @@ import 'qr_import_page.dart';
 class ConfigPage extends StatefulWidget {
   final PythonRuntime runtime;
   final bool running;
+  /// 保存配置后触发运行（由外层切到运行/日志页并调用 runtime.start）
+  final Future<void> Function()? onSaveAndRun;
 
-  const ConfigPage({super.key, required this.runtime, this.running = false});
+  const ConfigPage({super.key, required this.runtime, this.running = false, this.onSaveAndRun});
 
   @override
   State<ConfigPage> createState() => ConfigPageState();
@@ -361,13 +363,24 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     );
   }
 
+  Future<void> _saveAndRun() async {
+    final ok = await saveConfig(showMessage: false);
+    if (!ok || !mounted) return;
+    final callback = widget.onSaveAndRun;
+    if (callback == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('配置已保存')));
+      return;
+    }
+    await callback();
+  }
+
   Widget _buildSaveBar() {
     final disabled = _loading || _saving || widget.running;
     final label = widget.running
         ? '任务运行中，禁止保存配置'
         : _saving
             ? '保存中...'
-            : '保存配置';
+            : '保存并运行';
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -379,10 +392,10 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
         child: SizedBox(
           width: double.infinity,
           child: FilledButton.icon(
-            onPressed: disabled ? null : () => saveConfig(showMessage: true),
+            onPressed: disabled ? null : _saveAndRun,
             icon: _saving
                 ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.save),
+                : const Icon(Icons.play_circle_outline),
             label: Text(label),
           ),
         ),

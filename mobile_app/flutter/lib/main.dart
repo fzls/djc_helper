@@ -352,7 +352,12 @@ class _MainTabsState extends State<_MainTabs> {
           child: IndexedStack(
             index: _index,
             children: [
-              ConfigPage(key: _configKey, runtime: runtime, running: _running),
+              ConfigPage(
+                key: _configKey,
+                runtime: runtime,
+                running: _running,
+                onSaveAndRun: startRunFromExternal,
+              ),
               _buildLogPage(host, runtime),
             ],
           ),
@@ -435,18 +440,137 @@ class _MainTabsState extends State<_MainTabs> {
             ],
           ),
         ),
-        Expanded(
-          child: ValueListenableBuilder<List<String>>(
-            valueListenable: host.logs,
-            builder: (context, lines, _) {
-              return ListView.builder(
-                itemCount: lines.length,
-                itemBuilder: (context, i) => Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                  child: Text(lines[i], style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
-                ),
-              );
-            },
+        Expanded(child: _LogListView(host: host)),
+      ],
+    );
+  }
+}
+
+/// 运行日志列表：有新日志时自动跟随最底部（手动上翻查看历史后暂停跟随），并提供跳转最上/最下按钮。
+class _LogListView extends StatefulWidget {
+  final HostServer host;
+
+  const _LogListView({super.key, required this.host});
+
+  @override
+  State<_LogListView> createState() => _LogListViewState();
+}
+
+class _LogListViewState extends State<_LogListView> {
+  final ScrollController _scrollController = ScrollController();
+  bool _scrollScheduled = false;
+  bool _stickToBottom = true;
+  bool _autoScrolling = false;
+  bool _userDragging = false;
+
+  void _jumpToOffset(double target, {bool animate = true}) {
+    if (!_scrollController.hasClients) return;
+    if (animate) {
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
+  }
+
+  /// 自动跟随最底部：ListView.builder 懒加载时 maxScrollExtent 会随构建逐步增大，需逐帧推进到真正底部
+  void _scheduleScrollToBottom() {
+    if (_scrollScheduled) return;
+    _scrollScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _autoFollow(0));
+  }
+
+  void _autoFollow(int attempt) {
+    if (!mounted || !_stickToBottom || !_scrollController.hasClients) {
+      _autoScrolling = false;
+      _scrollScheduled = false;
+      return;
+    }
+    _autoScrolling = true;
+    final pos = _scrollController.position;
+    if (pos.maxScrollExtent - pos.pixels > 0.5 && attempt < 60) {
+      _scrollController.jumpTo(pos.maxScrollExtent);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _autoFollow(attempt + 1));
+      return;
+    }
+    _autoScrolling = false;
+    _scrollScheduled = false;
+  }
+
+  void _jumpToTop() {
+    _stickToBottom = false;
+    _userDragging = false;
+    if (!_scrollController.hasClients) return;
+    _jumpToOffset(_scrollController.position.minScrollExtent);
+  }
+
+  void _jumpToBottom() {
+    _stickToBottom = true;
+    _scheduleScrollToBottom();
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (_autoScrolling) return false;
+    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+      // 用户手动上翻查看历史日志，暂停自动跟随；回到底部后恢复跟随
+      _userDragging = true;
+      _stickToBottom = false;
+    } else if (notification is ScrollEndNotification && _userDragging && _scrollController.hasClients) {
+      _userDragging = false;
+      final pos = _scrollController.position;
+      _stickToBottom = pos.maxScrollExtent - pos.pixels <= 60;
+    }
+    return false;
+  }
+
+  Widget _logList(List<String> lines) {
+    return ListView.builder(
+      controller: _scrollController,
+      itemCount: lines.length,
+      itemBuilder: (context, i) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        child: Text(lines[i], style: const TextStyle(fontSize: 12, fontFamily: 'monospace')),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        ValueListenableBuilder<List<String>>(
+          valueListenable: widget.host.logs,
+          builder: (context, lines, _) {
+            _scheduleScrollToBottom();
+            return NotificationListener<ScrollNotification>(
+              onNotification: _onScrollNotification,
+              child: _logList(lines),
+            );
+          },
+        ),
+        Positioned(
+          right: 8,
+          bottom: 8,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FloatingActionButton.small(
+                heroTag: null,
+                tooltip: '跳到最上面',
+                onPressed: _jumpToTop,
+                child: const Icon(Icons.vertical_align_top, size: 18),
+              ),
+              const SizedBox(height: 8),
+              FloatingActionButton.small(
+                heroTag: null,
+                tooltip: '跳到最下面',
+                onPressed: _jumpToBottom,
+                child: const Icon(Icons.vertical_align_bottom, size: 18),
+              ),
+            ],
           ),
         ),
       ],

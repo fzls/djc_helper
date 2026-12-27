@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import subprocess
 import time
 import webbrowser
 from datetime import datetime
@@ -27,6 +28,29 @@ from util import (
 from version import now_version
 
 
+def build_android_release_apk(version_without_v: str) -> str:
+    """构建 Android release APK（需要本机配置 Flutter/Android SDK 与 release 签名），返回 alist 约定命名路径。"""
+    script_sh = os.path.join("mobile_app", "build", "build_android.sh")
+    if os.name == "nt":
+        git_bash = r"C:\Program Files\Git\usr\bin\bash.exe"
+        bash = git_bash if os.path.isfile(git_bash) else (shutil.which("bash") or "")
+        if not bash:
+            raise RuntimeError("未找到 bash（Git Bash），无法执行 mobile_app/build/build_android.sh --release")
+        cmd = [bash, script_sh, "--release"]
+    else:
+        cmd = ["bash", script_sh, "--release"]
+
+    logger.info("执行 Android release 构建命令: %s", " ".join(cmd))
+    subprocess.run(cmd, check=True)
+
+    apk_dir = os.path.realpath(os.path.join("mobile_app", "flutter", "build", "app", "outputs", "flutter-apk"))
+    apk_name = f"DNF蚊子腿小助手_Android_v{version_without_v}_by风之凌殇.apk"
+    apk_path = os.path.join(apk_dir, apk_name)
+    if not os.path.isfile(apk_path):
+        raise RuntimeError(f"未找到 Android release APK: {apk_path}")
+    return apk_path
+
+
 @try_except()
 def release():
     # 在本地（非github action）触发编译时，弹个提示框，确保先运行一遍本体确认没问题后，再回来点确认走后续发布流程
@@ -50,6 +74,7 @@ def release():
     change_console_window_mode_async(disable_min_console=True)
 
     version = "v" + version
+    version_without_v = version[1:]
 
     run_start_time = datetime.now()
     show_head_line(f"开始发布版本 {version}", color("bold_yellow"))
@@ -78,6 +103,11 @@ def release():
     # ---------------打包
     os.chdir(dir_src)
     package(dir_src, dir_all_release, release_dir_name, release_7z_name, dir_github_action_artifact)
+
+    # ---------------构建 Android release APK（本机 Windows 直接构建，不构建 iOS：需要 macOS/Xcode）
+    show_head_line("开始构建 Android release APK", color("bold_yellow"))
+    os.chdir(dir_src)
+    android_apk_path = build_android_release_apk(version_without_v)
 
     # ---------------构建增量补丁
     create_patch_for_latest_n_version = 3
@@ -118,6 +148,7 @@ def release():
 
     upload_list = [
         (realpath(release_7z_name), "DNF蚊子腿小助手_v"),
+        (realpath(android_apk_path), "DNF蚊子腿小助手_Android_v"),
         (path_in_src("utils/auto_updater.exe"), ""),
         (path_in_src("使用教程/使用文档.docx"), ""),
         (path_in_src("使用教程/视频教程.txt"), ""),

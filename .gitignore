@@ -8,7 +8,7 @@ debug.log
 .coverage
 coverage.xml
 
-test/
+/test/
 test.py
 demo_*.py
 
@@ -71,6 +71,11 @@ mobile_app/flutter/android/.kotlin/
 
 mobile_app/_screenshots/
 mobile_app/p0_report.json
+
+# Android release 签名配置与密钥（绝不能提交）
+mobile_app/flutter/android/key.properties
+*.jks
+*.keystore
 
 # WorkBuddy 会话与本地产物
 .workbuddy/

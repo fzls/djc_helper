@@ -47,6 +47,16 @@ def strip_ansi(text: str) -> str:
     return _ANSI_PATTERN.sub("", text)
 
 
+def get_mobile_platform_name() -> str:
+    """读取 Flutter 传入的运行平台，返回 Android / iOS；未设置或未知时返回空字符串。"""
+    raw = os.environ.get("DJC_MOBILE_PLATFORM", "").strip().lower()
+    if raw == "android":
+        return "Android"
+    if raw in ("ios", "iphone", "ipad"):
+        return "iOS"
+    return ""
+
+
 def sanitize(text: str, keep_ansi: bool = False) -> str:
     """脱敏。日志通道 keep_ansi=True 以保留 color()/colorlog 的颜色；弹窗等纯文本场景默认去掉 ANSI。"""
     if not keep_ansi:

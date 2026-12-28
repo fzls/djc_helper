@@ -1249,6 +1249,25 @@ def _report_page_view(name: str) -> None:
         pass
 
 
+def _report_usage_info_mobile(cfg) -> None:
+    """上报使用信息；把 run_system 从 platform.system() 的笼统 Linux 改为 Flutter 传入的 Android/iOS。"""
+    import platform as platform_mod
+
+    import main_def
+    from .platform import get_mobile_platform_name
+
+    platform_name = get_mobile_platform_name()
+    if not platform_name:
+        main_def.try_report_usage_info(cfg)
+        return
+    orig_system = platform_mod.system
+    platform_mod.system = lambda: platform_name  # type: ignore[assignment]
+    try:
+        main_def.try_report_usage_info(cfg)
+    finally:
+        platform_mod.system = orig_system
+
+
 def _report_multiprocessing_usage(cfg) -> None:
     try:
         from multiprocessing import cpu_count
@@ -1283,7 +1302,7 @@ def _run_accounts(params: dict | None = None) -> dict:
     if not accounts:
         return {"ok": False, "message": "没有有效账号，请先在配置界面添加账号并登录"}
     try:
-        main_def.try_report_usage_info(cfg)
+        _report_usage_info_mobile(cfg)
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"上报使用信息失败: {e}")
     _show_startup_prompts_async(cfg)
@@ -1471,6 +1490,27 @@ def cmd_runtime_start(params: dict) -> dict:
         with _STATE_LOCK:
             _STATE["error"] = str(e)
         call("runtime.log", {"level": "ERROR", "text": f"运行失败: {e}"}, timeout=10)
+        try:
+            import traceback
+
+            from .platform import sanitize
+
+            detail = traceback.format_exc()
+            if len(detail) > 1800:
+                detail = detail[-1800:]
+            call(
+                "ui.alert",
+                {
+                    "title": "运行出错",
+                    "text": sanitize(
+                        f"运行过程中出现了未预期的异常，本次运行已中断：\n\n{detail}\n\n"
+                        "可以查看运行/日志页的完整日志；如无法解决，可截图反馈到 QQ 群。"
+                    ),
+                },
+                timeout=10,
+            )
+        except Exception:
+            pass
         return {"ok": False, "error": str(e)}
     finally:
         with _STATE_LOCK:

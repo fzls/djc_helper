@@ -54,6 +54,7 @@ class PythonRuntime {
         'DJC_MOBILE_CONFIG_TEMPLATE': templatePath,
         'DJC_MOBILE_APP_DIR': mobileAppDir,
         'DJC_MOBILE_DEBUG_RPC': debugRpcEnabled ? '1' : '0',
+        'DJC_MOBILE_PLATFORM': Platform.operatingSystem,
       },
     ).then((result) {
       if (result != null) {

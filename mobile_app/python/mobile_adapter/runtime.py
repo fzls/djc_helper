@@ -2235,6 +2235,30 @@ def cmd_debug_hint(params: dict) -> dict:
     return {"ok": True, "text": text}
 
 
+def cmd_debug_webview_state(params: dict) -> dict:
+    """只读诊断：返回当前 WebView 的 URL/标题/正文片段/iframe 状态与 Cookie 名（不导航、不关闭、不脱敏外泄明文）。"""
+    from .browser import MobileBrowser
+
+    browser = MobileBrowser()
+    js = (
+        "JSON.stringify({u:location.href,t:document.title,"
+        "body:((document.body&&document.body.innerText)||'').replace(/\\s+/g,' ').slice(0,300),"
+        "iframes:Array.from(document.querySelectorAll('iframe')).map(f=>({"
+        "src:(f.src||'').slice(0,200),w:f.offsetWidth,h:f.offsetHeight,"
+        "visible:!!(f.offsetWidth||f.offsetHeight)})).slice(0,12)})"
+    )
+    try:
+        return {
+            "ok": True,
+            "url": browser.current_url,
+            "cookies": [{"name": c.get("name", ""), "domain": c.get("domain", ""), "len": len(c.get("value", ""))}
+                        for c in browser.get_cookies()],
+            "page": browser.eval_js(js),
+        }
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": repr(e)}
+
+
 def cmd_debug_install_apk(params: dict) -> dict:
     """调试用：对指定 APK 路径走一次 FileProvider 拉起系统安装器（验证自动更新安装链路）。"""
     filepath = str(params.get("filepath") or "").strip()
@@ -2277,6 +2301,7 @@ def register_handlers() -> None:
     bridge.register("debug.runJs", cmd_debug_run_js)
     bridge.register("debug.login", cmd_debug_login)
     bridge.register("debug.cookies", cmd_debug_cookies)
+    bridge.register("debug.webviewState", cmd_debug_webview_state)
     bridge.register("debug.hint", cmd_debug_hint)
     bridge.register("debug.installApk", cmd_debug_install_apk)
 

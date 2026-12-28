@@ -6,26 +6,23 @@ import 'package:path_provider/path_provider.dart';
 import 'host_server.dart';
 import 'python_runtime.dart';
 
-/// 调试通道：App 启动后若以下任一目录存在 pending_tasks.json，
-/// 依次调用其中列出的 Python 命令（[{"method": "...", "params": {...}}]），
-/// 把结果写入同目录 debug_result.json，便于通过 adb 无交互迭代验证（release 包也适用）。
-/// 1) 内部文档目录（debug 包可 run-as 写入）
-/// 2) 应用私有外部目录 /sdcard/Android/data/<包名>/files（adb push 可直接写入，无需 root）
-Future<void> runPendingDebugTasks(HostServer host, PythonRuntime runtime) async {
+/// 调试通道：
+/// - 启动后把当前 Python 桥接端口与令牌写入应用私有目录 debug_bridge.json（供 run-as 调试脚本直连诊断）；
+/// - 若应用文档目录存在 pending_tasks.json（debug 包或 --debuggable-release 包可用 run-as 写入），
+///   依次调用其中列出的 Python 命令（[{"method": "...", "params": {...}}]），结果写入同目录 debug_result.json。
+/// 桥接本身仍有随机令牌鉴权，正式 release 包不可 debuggable 时外部无法读取私有目录与令牌。
+/// 注意：不要扫描 /data/local/tmp，应用进程无权限删除该目录下 adb push 的文件，会每次启动报错。
+Future<void> runPendingDebugTasks(
+    HostServer host, PythonRuntime runtime) async {
   try {
-    Directory? dir;
-    final internalDir = await getApplicationDocumentsDirectory();
-    final internalPending = File('${internalDir.path}/pending_tasks.json');
-    if (await internalPending.exists()) {
-      dir = internalDir;
-    } else {
-      final externalDir = Directory('/sdcard/Android/data/com.djchelper.djc_helper_mobile/files');
-      if (await File('${externalDir.path}/pending_tasks.json').exists()) {
-        dir = externalDir;
-      }
-    }
-    if (dir == null) return;
+    final dir = await getApplicationDocumentsDirectory();
+    final pythonPort = await host.readyCompleter.future;
+    await File('${dir.path}/debug_bridge.json').writeAsString(
+      jsonEncode({'port': pythonPort, 'token': host.authToken}),
+    );
+
     final pending = File('${dir.path}/pending_tasks.json');
+    if (!await pending.exists()) return;
     final raw = await pending.readAsString();
     await pending.delete();
     final tasks = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();

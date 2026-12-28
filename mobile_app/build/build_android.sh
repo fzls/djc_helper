@@ -27,6 +27,11 @@ for arg in "$@"; do
       MODE="debug"
       DEBUG_RELEASE_SIGN=1
       ;;
+    --debuggable-release)
+      # release AOT 构建 + release 签名，仅打开 android:debuggable 便于复现 release 专属问题
+      MODE="release"
+      export DJC_RELEASE_DEBUGGABLE=1
+      ;;
     --release)
       MODE="release"
       ;;
@@ -131,6 +136,11 @@ if [ "$MODE" = "release" ]; then
     --build-number "$APP_BUILD_NUMBER"
 
   OUT_DIR="$FLUTTER_APP/build/app/outputs/flutter-apk"
+  if [ "${DJC_RELEASE_DEBUGGABLE:-0}" = "1" ]; then
+    cp "$OUT_DIR/app-release.apk" "$OUT_DIR/djc_helper_mobile_debuggable.apk"
+    echo "debuggable release APK 已生成（仅供本地排障，勿分发）: $OUT_DIR/djc_helper_mobile_debuggable.apk"
+    exit 0
+  fi
   cp "$OUT_DIR/app-release.apk" "$OUT_DIR/djc_helper_mobile.apk"
   cp "$OUT_DIR/app-release.apk" "$OUT_DIR/DNF蚊子腿小助手_Android_v${APP_VERSION}_by风之凌殇.apk"
   echo "release APK 已生成: $OUT_DIR/djc_helper_mobile.apk"

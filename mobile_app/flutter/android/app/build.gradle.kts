@@ -72,6 +72,9 @@ android {
             }
         }
         release {
+            // 仅用于排查 release 专属问题：DJC_RELEASE_DEBUGGABLE=1 时仅在合并清单写入 android:debuggable=true，
+            // 不改变 isDebuggable（避免 Flutter buildModeFor 切到 JIT debug）。正式打包/CI 不设置该变量。
+            manifestPlaceholders["djcManifestDebuggable"] = (System.getenv("DJC_RELEASE_DEBUGGABLE") == "1").toString()
             // 已配置 release keystore 时使用正式签名；未配置时回退 debug 签名，仅便于本地调试（正式发布会被构建脚本拦截）
             signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")

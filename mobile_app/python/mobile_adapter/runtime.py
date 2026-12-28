@@ -902,7 +902,11 @@ def _show_parallel_tips(cfg, enable_mp: bool, super_fast: bool, pool_size: int) 
 
             message_box(
                 f"当前已开启多账号并发（并发池大小 {pool_size}）"
-                + ("，并开启了活动级并行（超快速模式）。\n\n" if super_fast else "，未开启活动级并行（超快速模式）。\n\n")
+                + (
+                    "，并开启了活动级并行（超快速模式）。\n\n"
+                    if super_fast
+                    else "，未开启活动级并行（超快速模式）。\n\n"
+                )
                 + "如果运行时出现请求过快、单次可能漏奖励、手机发热或卡顿等情况，"
                 "可以在【公共配置 → 并发】中调小并发池大小，或关闭活动级并行/多账号并发（仅影响运行速度，不影响活动本身）。",
                 "并发配置提示",
@@ -1109,11 +1113,8 @@ def _show_pay_info_mobile(compat_cfg, buy_info) -> None:
 def _run_accounts_task_parallel(ready_accounts, common_cfg, buy_info, max_workers: int) -> list:
     """活动级并行：把每个 (账号, 活动) 作为独立任务提交到线程池（对应 PC 超快速模式）。"""
     import djc_helper
-    import main_def
 
-    result_map = {
-        a.name: {"account": a.name, "ok": True, "activities": [], "stopped": False} for a in ready_accounts
-    }
+    result_map = {a.name: {"account": a.name, "ok": True, "activities": [], "stopped": False} for a in ready_accounts}
     result_lock = threading.Lock()
 
     probe_acc = copy.deepcopy(ready_accounts[0])
@@ -1188,9 +1189,13 @@ def _run_post_steps(compat_cfg, buy_info) -> None:
     import main_def
 
     if not _STOP_EVENT.is_set():
-        if getattr(compat_cfg.common, "try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once", False):
+        if getattr(
+            compat_cfg.common, "try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once", False
+        ):
             try:
-                main_def.try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once(compat_cfg, buy_info)
+                main_def.try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once(
+                    compat_cfg, buy_info
+                )
             except Exception as e:  # noqa: BLE001
                 _bridge_log("WARN", f"全部账号运行后再次领取编年史奖励失败: {e}")
 
@@ -1254,6 +1259,7 @@ def _report_usage_info_mobile(cfg) -> None:
     import platform as platform_mod
 
     import main_def
+
     from .platform import get_mobile_platform_name
 
     platform_name = get_mobile_platform_name()
@@ -2251,8 +2257,10 @@ def cmd_debug_webview_state(params: dict) -> dict:
         return {
             "ok": True,
             "url": browser.current_url,
-            "cookies": [{"name": c.get("name", ""), "domain": c.get("domain", ""), "len": len(c.get("value", ""))}
-                        for c in browser.get_cookies()],
+            "cookies": [
+                {"name": c.get("name", ""), "domain": c.get("domain", ""), "len": len(c.get("value", ""))}
+                for c in browser.get_cookies()
+            ],
             "page": browser.eval_js(js),
         }
     except Exception as e:  # noqa: BLE001

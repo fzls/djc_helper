@@ -31,7 +31,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   late final PythonRuntime _runtime = PythonRuntime(_host);
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final GlobalKey<_MainTabsState> _mainTabsKey = GlobalKey<_MainTabsState>();
-  final List<Map<String, String>> _pendingAlerts = [];
+  final List<Map<String, String?>> _pendingAlerts = [];
   static const MethodChannel _oneKeyChannel = MethodChannel('com.djchelper/onekey');
   bool _showingAlert = false;
   bool _ready = false;
@@ -105,8 +105,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     });
   }
 
-  Future<void> _onAlert(String title, String text) async {
-    _pendingAlerts.add({'title': title, 'text': text});
+  Future<void> _onAlert(String title, String text, {String? image}) async {
+    _pendingAlerts.add({'title': title, 'text': text, 'image': image});
     if (_showingAlert) return;
     _showingAlert = true;
     try {
@@ -114,6 +114,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
         final item = _pendingAlerts.removeAt(0);
         final navContext = _navigatorKey.currentContext;
         if (navContext == null) continue;
+        final image = item['image'];
         await showDialog<void>(
           context: navContext,
           builder: (dialogContext) => AlertDialog(
@@ -121,7 +122,24 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 420),
               child: SingleChildScrollView(
-                child: SelectableText(item['text'] ?? ''),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SelectableText(item['text'] ?? ''),
+                    if (image != null && image.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Image.asset(
+                        image,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text('图片资源缺失'),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
             actions: [

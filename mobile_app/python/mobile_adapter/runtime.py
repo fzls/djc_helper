@@ -956,6 +956,32 @@ def _show_duration_hints(cfg, elapsed_seconds: float) -> None:
         _bridge_log("WARN", f"展示用时过久提示失败: {e}")
 
 
+def _show_alipay_redpacket_prompt(common_cfg) -> None:
+    """对齐 PC show_ask_message_box：每周首次运行展示支付宝红包活动图片（本地开关与云端开关均开启时）。"""
+    try:
+        import random
+
+        from config_cloud import config_cloud
+        from first_run import is_weekly_first_run
+
+        if not bool(getattr(common_cfg, "enable_alipay_redpacket_v3", True)):
+            return
+        if not bool(config_cloud().enable_alipay_redpacket):
+            return
+        if not is_weekly_first_run("支付宝红包活动"):
+            return
+        image = random.choice(["assets/alipay_redpacket_1.jpg", "assets/alipay_redpacket_2.jpg"])
+        msg = (
+            "现在支付宝有个红包活动，扫弹出来的这个二维码就可以领取一个红包，在便利店等实体店扫码就可以使用，购买小助手的时候似乎也可以使用。\n"
+            "你使用后我会同时领到一个小红包，大家一起白嫖-。-\n\n"
+            "如果不想看到该弹窗，可以前往 公共配置 → 其他，取消勾选【是否弹出支付宝红包活动图片】即可，否则将每周第一次运行时弹出一次0-0\n"
+            "也可以随时在 付费相关 页点击「领取支付宝小红包」按钮查看红包二维码。"
+        )
+        call("ui.alert", {"title": "支付宝红包活动", "text": msg, "image": image}, timeout=600)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示支付宝红包活动提示失败: {e}")
+
+
 def _show_startup_prompts_async(cfg) -> None:
     """对齐 PC 启动时的首次须知、公告弹窗、新版本内容提示与版本过旧提醒（后台线程，不阻塞运行）。"""
     common_cfg = cfg.common
@@ -964,6 +990,7 @@ def _show_startup_prompts_async(cfg) -> None:
         import util
 
         _show_first_run_tips(cfg)
+        _show_alipay_redpacket_prompt(common_cfg)
         try:
             from notice import NoticeManager
 

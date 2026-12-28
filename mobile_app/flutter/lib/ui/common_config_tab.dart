@@ -149,6 +149,15 @@ class CommonConfigTab extends StatelessWidget {
                 min: 0,
                 onChanged: (v) => common['notify_pay_expired_in_days'] = v.toInt(),
               ),
+              ConfigSwitchTile(
+                label: '是否弹出支付宝红包活动图片',
+                subtitle: '开启且云端开关启用时，每周第一次运行会弹出一次支付宝红包活动提示；也可以随时在「付费相关」页查看红包二维码',
+                value: common['enable_alipay_redpacket_v3'] != false,
+                onChanged: (v) {
+                  common['enable_alipay_redpacket_v3'] = v;
+                  onChanged();
+                },
+              ),
               ConfigNumberRow(
                 label: 'HTTP超时（秒）',
                 value: (common['http_timeout'] as num?) ?? 10,

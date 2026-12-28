@@ -42,7 +42,7 @@ class HostServer {
   Future<void> Function()? onCloseWebView;
   Future<void> Function(String url)? onOpenExternal;
   Future<void> Function()? onResume;
-  Future<void> Function(String title, String text)? onAlert;
+  Future<void> Function(String title, String text, {String? image})? onAlert;
 
   String get url => _server == null ? '' : 'http://127.0.0.1:${_server!.port}/';
 
@@ -109,7 +109,11 @@ class HostServer {
       case 'ui.alert':
         // 仅入队展示，不等待用户关闭：后台/定时运行时若无人点“知道了”，阻塞会卡住整个活动线程
         if (onAlert != null) {
-          unawaited(onAlert!(p['title'] as String? ?? '提示', p['text'] as String? ?? ''));
+          unawaited(onAlert!(
+            p['title'] as String? ?? '提示',
+            p['text'] as String? ?? '',
+            image: p['image'] as String?,
+          ));
         }
         return true;
       case 'ui.hint':

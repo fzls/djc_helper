@@ -794,12 +794,174 @@ def _check_djc_role_binding(compat_cfg) -> bool:
         return True
 
 
-def _show_startup_prompts_async(common_cfg) -> None:
-    """对齐 PC 启动时的公告弹窗、新版本内容提示与版本过旧提醒（后台线程，不阻塞运行）。"""
+_MOBILE_TIPS = {
+    "查看公告": (
+        "公告会通过小助手弹窗告知；错过后可以在【其他功能 → 查看公告】中查看当前与历史公告，"
+        "后续遇到公告中提及的问题时可以在这里快速找到对应公告。"
+    ),
+    "使用教程": (
+        "手机端可在【其他功能 → 帮助与教程】查看使用教程（文字版/视频版）；"
+        "电脑端生成的配置二维码可以在【账号 → 扫码导入配置】直接导入。"
+    ),
+    "助手编年史": (
+        "dnf助手签到任务和浏览咨询详情页请使用auto.js等自动化工具来模拟打开助手去执行对应操作，当然也可以每天手动打开助手点一点-。-\n"
+        "也就是说，小助手不会帮你*完成*上述任务的条件，只会在你完成条件的前提下，替你去领取任务奖励\n"
+        "此外，如果想要自动领取等级奖励，请把配置中助手相关的所有配置项都填上"
+    ),
+    "26.11 卡赞联动活动": (
+        "有个卡赞联动活动，需要在页面绑定手机号进行预约，然后领取奖励，请自行参与\n"
+        "https://kazan.qq.com/act/a20251210milestone/"
+    ),
+}
+
+
+def _show_first_run_tips(cfg) -> None:
+    """移动端版首次运行提示（对齐 PC check_first_run 的隐私须知、自动登录利弊与教程引导，各展示一次）。"""
+    import util
+    from first_run import is_first_run
+
+    try:
+        if is_first_run("show_tip_init"):
+            util.message_box(
+                "『重要』与个人隐私有关的skey相关说明\n"
+                "1. skey是腾讯QQ系应用的通用鉴权票据，其中可能包含的风险，请搜索《腾讯skey》后自行评估\n"
+                "2. skey有过期时间，目前根据测试来看应该是几个小时到一天。小助手支持扫码登录（默认）与账号密码自动登录；"
+                "登录态过期时会显示登录页面，扫码或完成验证后自动继续\n"
+                "3. 小助手仅在本机使用skey进行必要操作，用于领取各种网页蚊子腿的必要逻辑，不会上传到与此无关的服务器；"
+                "账号配置与登录票据都保存在本机应用数据目录中\n"
+                "4. 如果感觉有风险，请及时停止使用本软件，避免后续问题",
+                "使用须知",
+            )
+        if is_first_run("show_tip_document"):
+            util.message_box(
+                "如果使用过程中有任何疑惑，或者相关功能想要调整，可以在【其他功能 → 帮助与教程】查看使用教程（文字版/视频版）；"
+                "在电脑端配置好后，也可以通过【账号 → 扫码导入配置】导入电脑配置。",
+                "引导查看相关教程",
+            )
+        if cfg.has_any_account_auto_login() and is_first_run("show_tip_auto_login_mode"):
+            util.message_box(
+                "自动登录需要在本机配置文件中明文保存账号和密码，利弊如下，请仔细权衡后再决定是否使用\n"
+                "弊：\n"
+                "    1. 需要填写账号和密码，有潜在泄漏风险\n"
+                "    2. 需要明文保存到本机，可能被他人窥伺\n"
+                "    3. 涉及账号密码，总之很危险<_<\n"
+                "利：\n"
+                "    1. 无需手动操作，一劳永逸\n\n"
+                "若觉得有任何不妥，强烈建议改回扫码登录模式",
+                "自动登录须知",
+            )
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示首次使用提示失败: {e}")
+
+
+def _show_mobile_tips(compat_cfg) -> None:
+    """移动端版 show_tips：替换 PC 专属文案（工具下载 chrome/autojs、配置工具按钮位置等）。"""
+    try:
+        from util import message_box, show_head_line
+
+        show_head_line("一些小提示")
+        for title, tip in _MOBILE_TIPS.items():
+            msg = str(tip).rstrip("\n").replace("\n", "\n\n") + "\n"
+            message_box(msg, f"一些小提示_{title}", show_once=True, follow_flag_file=False)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示小提示失败: {e}")
+
+
+def _show_extra_infos_mobile(compat_cfg) -> None:
+    """对齐 PC show_extra_infos：活动信息、未来常规活动预估与移动端版小提示。"""
+    import main_def
+
+    try:
+        main_def.show_activity_info(compat_cfg)
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示活动信息失败: {e}")
+    try:
+        main_def.show_following_regular_activity_expected_info()
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示未来常规活动预估信息失败: {e}")
+    _show_mobile_tips(compat_cfg)
+
+
+def _show_parallel_tips(cfg, enable_mp: bool, super_fast: bool, pool_size: int) -> None:
+    """对齐 PC show_multiprocessing_info 与超快速模式副作用提醒（文案适配移动端线程池）。"""
+    try:
+        if enable_mp and pool_size > 1:
+            if super_fast:
+                _bridge_log(
+                    "INFO",
+                    f"当前已开启多账号并发与活动级并行（超快速模式），并发池大小 {pool_size}，将并行运行所有账号的各个活动",
+                )
+            else:
+                _bridge_log(
+                    "INFO",
+                    f"当前已开启多账号并发，并发池大小 {pool_size}，将并行运行各个账号（账号内活动串行）",
+                )
+            from util import message_box
+
+            message_box(
+                f"当前已开启多账号并发（并发池大小 {pool_size}）"
+                + ("，并开启了活动级并行（超快速模式）。\n\n" if super_fast else "，未开启活动级并行（超快速模式）。\n\n")
+                + "如果运行时出现请求过快、单次可能漏奖励、手机发热或卡顿等情况，"
+                "可以在【公共配置 → 并发】中调小并发池大小，或关闭活动级并行/多账号并发（仅影响运行速度，不影响活动本身）。",
+                "并发配置提示",
+                show_once=True,
+            )
+            from first_run import is_monthly_first_run
+
+            if is_monthly_first_run("每月提醒：多进程模式可能漏奖励"):
+                message_box(
+                    "经反馈发现，活动级并行（超快速模式）下单次运行时可能会漏奖励。"
+                    "大概率是因为部分活动会共享请求CD，而超快速模式下，所有活动会并行执行，"
+                    "导致可能部分请求因超出频率而失败。\n\n"
+                    "可采取下列方式：\n"
+                    "1. 每天多运行几次，这样基本都能领全，而且每次运行时间比较快\n\n"
+                    "2. 调小并发池大小\n"
+                    "默认设置的并发数可能比较大，调小一点可能能缓解这个，代价是运行会慢一些\n\n"
+                    "3. 关闭活动级并行，仅保留多账号并发\n"
+                    "速度会比超快速模式慢不少，但是因为请求过快而单次领不全的概率会大幅下降\n\n"
+                    "4. 关闭多账号并发\n"
+                    "速度会显著变慢，但是基本不会出现请求过快而领不全奖励的问题了\n\n"
+                    "相关配置位置：配置页 → 公共配置 → 并发",
+                    "活动级并行（超快速模式）副作用",
+                )
+        else:
+            _bridge_log("INFO", "未开启多账号并发，将串行运行各个账号；如需加快速度，可在【公共配置 → 并发】中开启")
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示并发配置提示失败: {e}")
+
+
+def _show_duration_hints(cfg, elapsed_seconds: float) -> None:
+    """对齐 PC main_wrapper 的「用时过久提示」：运行超过 10 分钟且未同时开启并发相关选项时，每周提示一次。"""
+    try:
+        if elapsed_seconds <= 10 * 60:
+            return
+        if cfg.common.enable_multiprocessing and cfg.common.enable_super_fast_mode:
+            return
+        from first_run import is_weekly_first_run
+        from util import message_box
+
+        minutes = int(elapsed_seconds // 60)
+        msg = (
+            f"当前累计用时似乎很久({minutes}分钟)，是否要尝试在【公共配置 → 并发】中开启多账号并发与活动级并行（超快速模式）？\n"
+            "多账号并发模式下，将并行运行不同账号的领取流程\n"
+            "额外开启活动级并行（超快速模式），会进一步将不同账号的不同活动都并行领取，进一步加快领取速度\n\n"
+            "如果需要开启，请在 配置页 → 公共配置 → 并发 中勾选【是否启用多账号并发】和【是否启用活动级并行（超快速模式）】"
+        )
+        _bridge_log("WARN", msg)
+        if is_weekly_first_run("用时过久提示"):
+            message_box(msg, "用时过久")
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示用时过久提示失败: {e}")
+
+
+def _show_startup_prompts_async(cfg) -> None:
+    """对齐 PC 启动时的首次须知、公告弹窗、新版本内容提示与版本过旧提醒（后台线程，不阻塞运行）。"""
+    common_cfg = cfg.common
 
     def _worker():
         import util
 
+        _show_first_run_tips(cfg)
         try:
             from notice import NoticeManager
 
@@ -890,6 +1052,29 @@ def _show_pay_info_mobile(compat_cfg, buy_info) -> None:
             message_box(msg, "付费提示", open_url=_EXTERNAL_LINKS.get("payGuide", ""))
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"付费到期提示失败: {e}")
+    # 对齐 PC show_buy_info(need_show_message_box=True)：已付费且非卡密/直接自助购买的用户每周提示一次自助续费
+    try:
+        has_use_card_secret = False
+        for record in getattr(latest_buy, "buy_records", []) or []:
+            if getattr(record, "reason", "") in ("卡密自助购买", "直接自助购买"):
+                has_use_card_secret = True
+                break
+        from util import use_by_myself
+
+        if (
+            not use_by_myself()
+            and getattr(latest_buy, "total_buy_month", 0) > 0
+            and not has_use_card_secret
+            and is_weekly_first_run("每周提示一次已付费用户续费可使用卡密或直接付费来自助操作")
+        ):
+            message_box(
+                "现已添加新的付费方案，可在一分钟内自助完成付费和激活对应功能（自动更新或按月付费）。\n"
+                "如果想要付费或者续费可以选择这个方案~ 可以在【付费相关】页自助操作，详情请查看付费指引~",
+                "新增付费方案",
+                follow_flag_file=False,
+            )
+    except Exception as e:  # noqa: BLE001
+        _bridge_log("WARN", f"展示新增付费方案提示失败: {e}")
 
 
 def _run_accounts_task_parallel(ready_accounts, common_cfg, buy_info, max_workers: int) -> list:
@@ -998,7 +1183,7 @@ def _run_post_steps(compat_cfg, buy_info) -> None:
                 _bridge_log("WARN", f"自动赠送卡片失败: {e}")
 
         try:
-            main_def.show_extra_infos(compat_cfg)
+            _show_extra_infos_mobile(compat_cfg)
         except Exception as e:  # noqa: BLE001
             _bridge_log("WARN", f"展示额外信息失败: {e}")
 
@@ -1072,7 +1257,7 @@ def _run_accounts(params: dict | None = None) -> dict:
         main_def.try_report_usage_info(cfg)
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"上报使用信息失败: {e}")
-    _show_startup_prompts_async(cfg.common)
+    _show_startup_prompts_async(cfg)
 
     # 1) 启动预检：登录态、pskey/skey 过期校验、绑定角色、重复 QQ 检测（共享一块 WebView，登录锁内部串行）
     ready_accounts = []
@@ -1188,6 +1373,7 @@ def _run_accounts(params: dict | None = None) -> dict:
     else:
         pool_size = 0
     _report_multiprocessing_usage(cfg)
+    _show_parallel_tips(cfg, enable_mp, super_fast, pool_size)
     run_results = []
     if not enable_mp or pool_size <= 1:
         for a in ready_accounts:
@@ -1214,11 +1400,13 @@ def _run_accounts(params: dict | None = None) -> dict:
         _run_post_steps(compat_cfg, buy_info)
 
     ok_accounts = sum(1 for r in results if r.get("ok"))
+    total_seconds = (datetime.datetime.now() - run_started_at).total_seconds()
+    _show_duration_hints(cfg, total_seconds)
     _report_page_view("run/end")
     try:
         from usage_count import increase_counter
 
-        total_minutes = int((datetime.datetime.now() - run_started_at).total_seconds()) // 60
+        total_minutes = int(total_seconds) // 60
         increase_counter(ga_category="run_used_time_minutes", name=total_minutes)
     except Exception:
         pass

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -11,6 +12,17 @@ import '../util/ansi_text.dart';
 class HostServer {
   HttpServer? _server;
   int? _pythonPort;
+
+  /// 每次启动随机生成的本地通信令牌：Dart→Python 与 Python→Dart 都必须在请求头携带 X-DJC-Token，
+  /// 防止同设备其他 App 扫描 loopback 端口调用桥接接口。
+  final String authToken = _generateToken();
+  static String _generateToken() {
+    final rng = Random.secure();
+    return List<int>.generate(32, (_) => rng.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+
   final Completer<int> readyCompleter = Completer<int>();
   final ValueNotifier<List<String>> logs = ValueNotifier<List<String>>([]);
   /// 登录/授权时展示全屏 WebView，供用户扫码/输入/滑块验证；browser.open(visible=true) 打开，browser.close 隐藏
@@ -56,6 +68,10 @@ class HostServer {
   }
 
   Future<void> _handleRequest(HttpRequest req) async {
+    if (req.headers.value('x-djc-token') != authToken) {
+      _respond(req, {'ok': false, 'error': 'unauthorized'}, statusCode: 403);
+      return;
+    }
     Map<String, dynamic> body = {};
     try {
       final raw = await utf8.decoder.bind(req).join();
@@ -69,8 +85,8 @@ class HostServer {
     }
   }
 
-  void _respond(HttpRequest req, Map<String, dynamic> payload) {
-    req.response.statusCode = 200;
+  void _respond(HttpRequest req, Map<String, dynamic> payload, {int statusCode = 200}) {
+    req.response.statusCode = statusCode;
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(payload));
     req.response.close();
@@ -147,6 +163,7 @@ class HostServer {
     try {
       final req = await client.post('127.0.0.1', port, '/');
       req.headers.contentType = ContentType.json;
+      req.headers.set('x-djc-token', authToken);
       final payload = utf8.encode(jsonEncode({'method': method, 'params': params}));
       req.contentLength = payload.length;
       req.add(payload);

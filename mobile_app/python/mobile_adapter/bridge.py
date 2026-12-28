@@ -11,6 +11,7 @@ serious_python 官方推荐 Dart 与内嵌 Python 通过 REST/socket/文件通�
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import threading
@@ -28,12 +29,17 @@ class BridgeError(RuntimeError):
 class HostBridge:
     def __init__(self, dart_url: str | None = None):
         self.dart_url = dart_url or os.environ.get("DJC_BRIDGE_DART_URL", "")
+        # 与 Flutter 宿主共享的随机鉴权令牌：两侧所有 loopback 请求都必须携带 X-DJC-Token
+        self.token = os.environ.get("DJC_BRIDGE_TOKEN", "")
         self._server: ThreadingHTTPServer | None = None
         self._stop_event = threading.Event()
         self._handlers: dict[str, Callable[[dict], Any]] = {}
 
     def register(self, method: str, handler: Callable[[dict], Any]) -> None:
         self._handlers[method] = handler
+
+    def _is_authorized(self, provided: str) -> bool:
+        return bool(self.token) and hmac.compare_digest(provided or "", self.token)
 
     def call(self, method: str, params: dict | None = None, timeout: float = DEFAULT_CALL_TIMEOUT) -> Any:
         if not self.dart_url:
@@ -42,7 +48,7 @@ class HostBridge:
         req = urllib.request.Request(
             self.dart_url,
             data=payload,
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "X-DJC-Token": self.token},
             method="POST",
         )
         try:
@@ -84,19 +90,25 @@ class HostBridge:
                 length = int(self.headers.get("Content-Length", "0") or "0")
                 return self.rfile.read(length) if length > 0 else b""
 
-            def do_POST(self) -> None:  # noqa: N802
-                raw = self._read_body()
-                try:
-                    req = json.loads(raw.decode("utf-8") or "{}")
-                    result = bridge._dispatch(req.get("method", ""), req.get("params") or {})
-                    body = json.dumps({"ok": True, "result": result}, ensure_ascii=False).encode("utf-8")
-                except Exception as e:  # noqa: BLE001
-                    body = json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False).encode("utf-8")
-                self.send_response(200)
+            def _send_json(self, status: int, payload: dict) -> None:
+                body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                self.send_response(status)
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
+
+            def do_POST(self) -> None:  # noqa: N802
+                if not bridge._is_authorized(self.headers.get("X-DJC-Token", "") or ""):
+                    self._send_json(403, {"ok": False, "error": "unauthorized"})
+                    return
+                raw = self._read_body()
+                try:
+                    req = json.loads(raw.decode("utf-8") or "{}")
+                    result = bridge._dispatch(req.get("method", ""), req.get("params") or {})
+                    self._send_json(200, {"ok": True, "result": result})
+                except Exception as e:  # noqa: BLE001
+                    self._send_json(200, {"ok": False, "error": str(e)})
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self._server.daemon_threads = True

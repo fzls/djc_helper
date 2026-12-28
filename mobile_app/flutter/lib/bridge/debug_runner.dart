@@ -10,6 +10,7 @@ import 'python_runtime.dart';
 /// 则依次调用其中列出的 Python 命令（[{"method": "...", "params": {...}}]），
 /// 把结果写入 debug_result.json，便于通过 adb 无交互迭代验证。
 Future<void> runPendingDebugTasks(HostServer host, PythonRuntime runtime) async {
+  if (!PythonRuntime.debugRpcEnabled) return;
   try {
     final dir = await getApplicationDocumentsDirectory();
     final pending = File('${dir.path}/pending_tasks.json');

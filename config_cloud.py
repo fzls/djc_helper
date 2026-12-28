@@ -98,10 +98,11 @@ class ConfigCloud(ConfigInterface):
         # chrome版本强制更换，用于处理新升级chrome后，部分电脑上无法正常使用的情况下可以远程降级为可用的其他版本，在新版本发布前减少影响
         self.chrome_version_replace_rule = ChromeVersionReplaceRule()
 
+        # re: 如果域名过期，更新方式：在卡密后台的 商品管理/商品分类 中点击对应类别的操作列，点击 店铺，即可跳转到该类别专属的店铺分类链接，复制这个短连接过来就可以了
         # 自动更新dlc购买地址
-        self.auto_updater_dlc_purchase_url = "https://www.kami.vip/purchasing?link=auto-updater"
+        self.auto_updater_dlc_purchase_url = "http://w.kami.vip/s/auto-updater"
         # 按月付费购买地址
-        self.pay_by_month_purchase_url = "https://www.kami.vip/purchasing?link=pay-by-month"
+        self.pay_by_month_purchase_url = "http://w.kami.vip/s/pay-by-month"
 
         # 维护中的支付方式
         self.maintaining_payment_name_list: list[str] = [

@@ -50,6 +50,9 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        // 所有构建类型（含 debug）默认占位符，避免 manifest merger 因占位符未定义失败；
+        // release 可在 DJC_RELEASE_DEBUGGABLE=1 时覆盖为 true 用于本地真机排障。
+        manifestPlaceholders["djcManifestDebuggable"] = "false"
     }
 
     signingConfigs {
@@ -65,6 +68,8 @@ android {
 
     buildTypes {
         debug {
+            // debug 构建保持 android:debuggable=true（不被 defaultConfig 的占位默认值覆盖）
+            manifestPlaceholders["djcManifestDebuggable"] = "true"
             // 本地真机调试时可用 --debug-release-sign 让 debug 包复用 release 签名，
             // 从而覆盖安装保留数据 + 仍可 run-as / 推送 pending_tasks.json 做调试。
             if (System.getenv("DJC_DEBUG_USE_RELEASE_SIGNING") == "1" && hasReleaseSigning) {

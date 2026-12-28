@@ -24,7 +24,10 @@ Future<void> runAutoUpdateCheck(
   BuildContext? context,
 }) async {
   try {
-    final res = _asMap(await runtime.call('update.autoCheck', {'trigger': trigger}));
+    final res = _asMap(await runtime.call('update.autoCheck', {
+      'trigger': trigger,
+      'platform': Platform.operatingSystem,
+    }));
     final shouldDownload = res['should_download'] == true;
     if (res['should_notify'] == true || (shouldDownload && Platform.isIOS)) {
       final latest = '${res['latest_version'] ?? ''}';

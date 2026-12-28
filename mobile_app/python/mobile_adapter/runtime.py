@@ -1556,14 +1556,22 @@ def cmd_update_check(params: dict) -> dict:
 
 
 def cmd_update_auto_check(params: dict) -> dict:
-    """启动/结束时的更新检查：DLC 用户走自动下载；非 DLC 用户按 PC check_update 口径提示手动更新。
-    命中云端 try_auto_update_ignore_permission 规则时忽略检查开关/DLC 权限强制检查更新。"""
+    """启动/结束时的更新检查，对齐 PC 口径：
+    - 启动：DLC 用户只看 auto_update_on_start 并自动下载安装；非 DLC 按 check_update_on_start 提示手动更新；
+    - 结束：Android 的 DLC 用户跳过（PC check_update 遇到 DLC 直接返回），非 DLC 与 iOS 的 DLC 用户按 check_update_on_end 提示；
+    - 云端 try_auto_update_ignore_permission 命中时忽略本地开关/DLC 权限强制检查更新。
+    """
     import config as config_mod
 
     _refresh_global_config_if_idle()
     cfg = config_mod.config()
     trigger = str(params.get("trigger") or "start")
+    platform_name = str(params.get("platform") or "").strip().lower()
+    is_ios = platform_name in ("ios", "iphone", "ipad")
     common = cfg.common
+
+    def _skip(reason: str) -> dict:
+        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": reason}
 
     forced = False
     try:
@@ -1577,16 +1585,11 @@ def cmd_update_auto_check(params: dict) -> dict:
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"检查云端强制更新配置失败: {e}")
 
-    if not forced:
-        check_flag = bool(common.check_update_on_start) if trigger == "start" else bool(common.check_update_on_end)
-        if not check_flag:
-            return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "check_disabled"}
-
-    qq_accounts = _collect_qq_accounts(cfg)
-    if not forced and not qq_accounts:
-        return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "no_accounts"}
     has_dlc = False
     if not forced:
+        qq_accounts = _collect_qq_accounts(cfg)
+        if not qq_accounts:
+            return _skip("no_accounts")
         try:
             from main_def import has_buy_auto_updater_dlc
 
@@ -1594,9 +1597,19 @@ def cmd_update_auto_check(params: dict) -> dict:
         except Exception as e:  # noqa: BLE001
             _bridge_log("WARN", f"自动更新：查询DLC权限失败: {e}")
 
-        auto_update_enabled = bool(getattr(common, "auto_update_on_start", True))
-        if has_dlc and not auto_update_enabled:
-            return {"ok": True, "should_download": False, "should_notify": False, "skipped": True, "reason": "auto_update_disabled"}
+        if trigger == "start":
+            if has_dlc:
+                # 对齐 PC try_auto_update：自动更新只看 auto_update_on_start，不受 check_update_on_start 限制
+                if not bool(getattr(common, "auto_update_on_start", True)):
+                    return _skip("auto_update_disabled")
+            elif not bool(common.check_update_on_start):
+                return _skip("check_disabled")
+        else:
+            if has_dlc and not is_ios:
+                # 对齐 PC check_update：存在自动更新DLC时结束时不再检查/下载安装
+                return _skip("dlc_no_end_update")
+            if not bool(common.check_update_on_end):
+                return _skip("check_disabled")
 
     try:
         check_res = cmd_update_check({"withDlc": False})
@@ -1605,25 +1618,30 @@ def cmd_update_auto_check(params: dict) -> dict:
         return {"ok": True, "should_download": False, "should_notify": False, "error": str(e)}
 
     need_update = bool(check_res.get("need_update")) and bool(check_res.get("latest_version"))
+    result = {
+        "ok": True,
+        "need_update": need_update,
+        "has_dlc": bool(has_dlc or forced),
+        "forced": forced,
+        "latest_version": check_res.get("latest_version", ""),
+        "current_version": check_res.get("current_version", ""),
+        "update_message": check_res.get("update_message", ""),
+        "netdisk_link": check_res.get("netdisk_link", ""),
+        "netdisk_passcode": check_res.get("netdisk_passcode", ""),
+    }
+
     if forced or has_dlc:
         if need_update:
             _bridge_log(
                 "INFO",
                 f"{'强制更新' if forced else '自动更新'}：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
             )
-        return {
-            "ok": True,
-            "should_download": need_update,
-            "should_notify": False,
-            "need_update": need_update,
-            "has_dlc": bool(has_dlc or forced),
-            "forced": forced,
-            "latest_version": check_res.get("latest_version", ""),
-            "current_version": check_res.get("current_version", ""),
-            "update_message": check_res.get("update_message", ""),
-            "netdisk_link": check_res.get("netdisk_link", ""),
-            "netdisk_passcode": check_res.get("netdisk_passcode", ""),
-        }
+        if is_ios:
+            # iOS 无法拉起系统安装器：统一走「发现新版本」提示并引导前往下载页
+            result.update({"should_download": False, "should_notify": need_update})
+        else:
+            result.update({"should_download": need_update, "should_notify": False})
+        return result
 
     # 非 DLC：对齐 PC check_update 的手动更新提示（仅提示并引导跳转下载页，不自动下载安装）
     if need_update:
@@ -1631,18 +1649,8 @@ def cmd_update_auto_check(params: dict) -> dict:
             "INFO",
             f"检查更新：当前版本 v{check_res.get('current_version')}，发现新版本 v{check_res.get('latest_version')}",
         )
-    return {
-        "ok": True,
-        "should_download": False,
-        "should_notify": need_update,
-        "need_update": need_update,
-        "has_dlc": False,
-        "latest_version": check_res.get("latest_version", ""),
-        "current_version": check_res.get("current_version", ""),
-        "update_message": check_res.get("update_message", ""),
-        "netdisk_link": check_res.get("netdisk_link", ""),
-        "netdisk_passcode": check_res.get("netdisk_passcode", ""),
-    }
+    result.update({"has_dlc": False, "should_download": False, "should_notify": need_update})
+    return result
 
 
 def cmd_update_download_apk(params: dict) -> dict:

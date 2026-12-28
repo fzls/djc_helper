@@ -361,11 +361,16 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
 
   Widget _buildSaveBar() {
     final disabled = _loading || _saving || widget.running;
-    final label = widget.running
+    final runLabel = widget.running
         ? '任务运行中，禁止保存配置'
         : _saving
             ? '保存中...'
             : '保存并运行';
+    final saveLabel = widget.running
+        ? '任务运行中'
+        : _saving
+            ? '保存中...'
+            : '保存配置';
     return Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
@@ -374,15 +379,27 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            onPressed: disabled ? null : _saveAndRun,
-            icon: _saving
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.play_circle_outline),
-            label: Text(label),
-          ),
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: disabled ? null : () => saveConfig(showMessage: true),
+                icon: const Icon(Icons.save_outlined),
+                label: Text(saveLabel),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: FilledButton.icon(
+                onPressed: disabled ? null : _saveAndRun,
+                icon: _saving
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.play_circle_outline),
+                label: Text(runLabel),
+              ),
+            ),
+          ],
         ),
       ),
     );

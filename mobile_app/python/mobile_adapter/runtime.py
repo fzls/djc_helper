@@ -381,6 +381,8 @@ def cmd_config_import_from_qr(params: dict) -> dict:
         text_content = toml.dumps(out_raw)
     except Exception as e:  # noqa: BLE001
         raise ValueError(f"导入配置无法序列化为 TOML: {e}") from e
+    # 覆盖前先备份当前配置，避免误导入后无法恢复
+    _backup_config_before_save()
     _atomic_write_text(_config_path(), text_content)
 
     import config as config_mod

@@ -382,21 +382,30 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
         child: Row(
           children: [
             Expanded(
+              flex: 2,
               child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                ),
                 onPressed: disabled ? null : () => saveConfig(showMessage: true),
-                icon: const Icon(Icons.save_outlined),
-                label: Text(saveLabel),
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: Text(saveLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
-              flex: 2,
+              flex: 3,
               child: FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                ),
                 onPressed: disabled ? null : _saveAndRun,
                 icon: _saving
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.play_circle_outline),
-                label: Text(runLabel),
+                    : const Icon(Icons.play_circle_outline, size: 18),
+                label: Text(runLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
           ],

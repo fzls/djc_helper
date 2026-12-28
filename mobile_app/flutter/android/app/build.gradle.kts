@@ -64,6 +64,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // 本地真机调试时可用 --debug-release-sign 让 debug 包复用 release 签名，
+            // 从而覆盖安装保留数据 + 仍可 run-as / 推送 pending_tasks.json 做调试。
+            if (System.getenv("DJC_DEBUG_USE_RELEASE_SIGNING") == "1" && hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             // 已配置 release keystore 时使用正式签名；未配置时回退 debug 签名，仅便于本地调试（正式发布会被构建脚本拦截）
             signingConfig = if (hasReleaseSigning) {

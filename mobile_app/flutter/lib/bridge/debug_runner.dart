@@ -6,15 +6,26 @@ import 'package:path_provider/path_provider.dart';
 import 'host_server.dart';
 import 'python_runtime.dart';
 
-/// 调试通道：App 启动后若数据目录存在 pending_tasks.json，
-/// 则依次调用其中列出的 Python 命令（[{"method": "...", "params": {...}}]），
-/// 把结果写入 debug_result.json，便于通过 adb 无交互迭代验证。
+/// 调试通道：App 启动后若以下任一目录存在 pending_tasks.json，
+/// 依次调用其中列出的 Python 命令（[{"method": "...", "params": {...}}]），
+/// 把结果写入同目录 debug_result.json，便于通过 adb 无交互迭代验证（release 包也适用）。
+/// 1) 内部文档目录（debug 包可 run-as 写入）
+/// 2) 应用私有外部目录 /sdcard/Android/data/<包名>/files（adb push 可直接写入，无需 root）
 Future<void> runPendingDebugTasks(HostServer host, PythonRuntime runtime) async {
-  if (!PythonRuntime.debugRpcEnabled) return;
   try {
-    final dir = await getApplicationDocumentsDirectory();
+    Directory? dir;
+    final internalDir = await getApplicationDocumentsDirectory();
+    final internalPending = File('${internalDir.path}/pending_tasks.json');
+    if (await internalPending.exists()) {
+      dir = internalDir;
+    } else {
+      final externalDir = Directory('/sdcard/Android/data/com.djchelper.djc_helper_mobile/files');
+      if (await File('${externalDir.path}/pending_tasks.json').exists()) {
+        dir = externalDir;
+      }
+    }
+    if (dir == null) return;
     final pending = File('${dir.path}/pending_tasks.json');
-    if (!await pending.exists()) return;
     final raw = await pending.readAsString();
     await pending.delete();
     final tasks = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();

@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:serious_python/serious_python.dart';
@@ -10,10 +9,6 @@ import 'host_server.dart';
 class PythonRuntime {
   final HostServer host;
   bool _started = false;
-
-  /// release 包默认不注册 debug.* 调试命令；需要调试时改打 debug 包，
-  /// 或构建时加 `--dart-define=DJC_DEBUG_RPC=true` 显式开启。
-  static const bool debugRpcEnabled = kDebugMode || bool.fromEnvironment('DJC_DEBUG_RPC');
 
   PythonRuntime(this.host);
 
@@ -53,7 +48,6 @@ class PythonRuntime {
         'DJC_MOBILE_DATA_DIR': dataDir,
         'DJC_MOBILE_CONFIG_TEMPLATE': templatePath,
         'DJC_MOBILE_APP_DIR': mobileAppDir,
-        'DJC_MOBILE_DEBUG_RPC': debugRpcEnabled ? '1' : '0',
         'DJC_MOBILE_PLATFORM': Platform.operatingSystem,
       },
     ).then((result) {

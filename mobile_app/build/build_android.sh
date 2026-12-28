@@ -3,6 +3,7 @@
 # 用法：
 #   bash mobile_app/build/build_android.sh            # 构建 debug APK（本地开发/冒烟测试，默认）
 #   bash mobile_app/build/build_android.sh --debug    # 同上
+#   bash mobile_app/build/build_android.sh --debug-release-sign  # debug 包但使用 release 签名（覆盖安装保留数据，且可 run-as/推送 pending_tasks.json 调试）
 #   bash mobile_app/build/build_android.sh --release  # 构建正式 release APK（仅 arm64-v8a，需要 release 签名配置）
 # 产物：
 #   debug:   mobile_app/flutter/build/app/outputs/flutter-apk/app-debug.apk
@@ -16,20 +17,25 @@ PYTHON_APP="$MOBILE_APP/python"
 FLUTTER_APP="$MOBILE_APP/flutter"
 
 MODE="debug"
+DEBUG_RELEASE_SIGN=0
 for arg in "$@"; do
   case "$arg" in
     --debug)
       MODE="debug"
       ;;
+    --debug-release-sign)
+      MODE="debug"
+      DEBUG_RELEASE_SIGN=1
+      ;;
     --release)
       MODE="release"
       ;;
     -h | --help)
-      sed -n '2,11p' "$0"
+      sed -n '2,12p' "$0"
       exit 0
       ;;
     *)
-      echo "未知参数: $arg（支持 --debug / --release）" >&2
+      echo "未知参数: $arg（支持 --debug / --debug-release-sign / --release）" >&2
       exit 1
       ;;
   esac
@@ -62,7 +68,7 @@ if ! command -v flutter >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ "$MODE" = "release" ]; then
+if [ "$MODE" = "release" ] || [ "$DEBUG_RELEASE_SIGN" = "1" ]; then
   # 解析 release 签名：环境变量 / mobile_app/flutter/android/key.properties / 后台仓库 android_signing/
   if ! SIGNING_ENV="$("$PYTHON_BIN" "$MOBILE_APP/build/resolve_android_signing.py" | tr -d '\r')"; then
     exit 1
@@ -72,6 +78,9 @@ if [ "$MODE" = "release" ]; then
       export "$SIGN_KEY=$SIGN_VALUE"
     fi
   done <<<"$SIGNING_ENV"
+  if [ "$DEBUG_RELEASE_SIGN" = "1" ]; then
+    export DJC_DEBUG_USE_RELEASE_SIGNING=1
+  fi
 fi
 
 # 1. 同步核心源码 + 资源 + 清洗后的首启模板 + 闭包自检
@@ -127,6 +136,12 @@ if [ "$MODE" = "release" ]; then
   echo "release APK 已生成: $OUT_DIR/djc_helper_mobile.apk"
   echo "alist 命名副本: $OUT_DIR/DNF蚊子腿小助手_Android_v${APP_VERSION}_by风之凌殇.apk"
 else
-  flutter build apk --debug
+  # 版本号与 version.py 对齐，避免同签名 debug 覆盖 release 时触发 INSTALL_FAILED_VERSION_DOWNGRADE
+  VERSION_LINE="$("$PYTHON_BIN" "$MOBILE_APP/build/get_app_version.py")"
+  read -r APP_VERSION APP_BUILD_NUMBER <<<"$VERSION_LINE"
+  echo "构建 Android debug APK：version=$APP_VERSION buildNumber=$APP_BUILD_NUMBER"
+  flutter build apk --debug \
+    --build-name "$APP_VERSION" \
+    --build-number "$APP_BUILD_NUMBER"
   echo "debug APK 已生成: $FLUTTER_APP/build/app/outputs/flutter-apk/app-debug.apk"
 fi

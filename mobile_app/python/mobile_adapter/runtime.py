@@ -2270,15 +2270,15 @@ def register_handlers() -> None:
     bridge.register("runtime.start", cmd_runtime_start)
     bridge.register("runtime.stop", cmd_runtime_stop)
     bridge.register("runtime.status", cmd_runtime_status)
-    # 调试命令默认不注册，避免 release 包暴露登录/JS/APK 安装等调试入口；仅 debug 包或显式开关启用
-    if os.environ.get("DJC_MOBILE_DEBUG_RPC", "") == "1":
-        bridge.register("debug.djcProbe", cmd_debug_djc_probe)
-        bridge.register("debug.pageProbe", cmd_debug_page_probe)
-        bridge.register("debug.runJs", cmd_debug_run_js)
-        bridge.register("debug.login", cmd_debug_login)
-        bridge.register("debug.cookies", cmd_debug_cookies)
-        bridge.register("debug.hint", cmd_debug_hint)
-        bridge.register("debug.installApk", cmd_debug_install_apk)
+    # 调试命令在 release 也注册（loopback 桥接已有 X-DJC-Token 鉴权，外部 App 无法调用），
+    # 方便对 release 包做真机诊断；pending_tasks.json 需 debuggable 包（可用 --debug-release-sign 打同签名 debug 包）或经鉴权桥接触发。
+    bridge.register("debug.djcProbe", cmd_debug_djc_probe)
+    bridge.register("debug.pageProbe", cmd_debug_page_probe)
+    bridge.register("debug.runJs", cmd_debug_run_js)
+    bridge.register("debug.login", cmd_debug_login)
+    bridge.register("debug.cookies", cmd_debug_cookies)
+    bridge.register("debug.hint", cmd_debug_hint)
+    bridge.register("debug.installApk", cmd_debug_install_apk)
 
 
 def run_forever() -> None:

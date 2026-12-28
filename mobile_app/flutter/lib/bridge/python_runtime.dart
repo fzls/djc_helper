@@ -26,11 +26,18 @@ class PythonRuntime {
     } catch (_) {}
     host.logFilePath = '${appDir.path}/runtime_log.txt';
     try {
-      await File(host.logFilePath).writeAsString('');
+      // 重启时保留上一份日志为 runtime_log.prev.txt，避免卡死/异常现场被清空丢失证据
+      final prev = File('${appDir.path}/runtime_log.prev.txt');
+      final cur = File(host.logFilePath);
+      if (await cur.exists()) {
+        await cur.copy(prev.path);
+      }
+      await cur.writeAsString('');
     } catch (_) {}
     final dataDir = '${appDir.path}/djc_helper_data';
     final templatePath = '${appDir.path}/config.mobile.template.toml';
-    final templateBytes = await rootBundle.load('assets/config.mobile.template.toml');
+    final templateBytes =
+        await rootBundle.load('assets/config.mobile.template.toml');
     await File(templatePath).writeAsBytes(templateBytes.buffer.asUint8List());
 
     String mobileAppDir = '';
@@ -63,7 +70,8 @@ class PythonRuntime {
     return host.readyCompleter.future.timeout(timeout);
   }
 
-  Future<dynamic> call(String method, [Map<String, dynamic> params = const {}]) {
+  Future<dynamic> call(String method,
+      [Map<String, dynamic> params = const {}]) {
     return host.callPython(method, params);
   }
 }

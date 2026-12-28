@@ -32,7 +32,7 @@ def _atomic_write_text(path: str, text: str, encoding: str = "utf-8") -> None:
 _SENSITIVE_PATTERNS = [
     # NOTE: 允许 key 与 value 之间夹带 ANSI 转义，且 value 不吞掉随后的重置码（keep_ansi=True 时仍能正确脱敏并保留配色）
     re.compile(
-        r"(?i)((?:skey|p_skey|apps_p_skey|password|access_token|qc_k)\s*[:=]\s*(?:\x1b\[[0-9;]*m)*)[^&;,}\s\"'\x1b]+"
+        r"(?i)((?:\"|')?(?:skey|p_skey|apps_p_skey|password|access_token|qc_k)(?:\"|')?\s*[:=]\s*(?:\x1b\[[0-9;]*m)*)[\"']?[^&;,}\s\"'\x1b]+"
     ),
     re.compile(r"(?i)(cookies?\s*=\s*)\{[^}]*\}"),
 ]

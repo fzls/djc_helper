@@ -25,6 +25,13 @@ class _LoginWebViewState extends State<LoginWebView> {
   InAppWebViewController? _controller;
   String _currentUrl = 'about:blank';
 
+  static String _shortUrl(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null)
+      return raw.length > 120 ? '${raw.substring(0, 120)}...' : raw;
+    return '${uri.scheme}://${uri.host}${uri.path}';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -50,7 +57,8 @@ class _LoginWebViewState extends State<LoginWebView> {
       final target = (url.isEmpty || url == 'about:blank') ? _currentUrl : url;
       if (target.isEmpty || target == 'about:blank') return [];
       try {
-        final cookies = await CookieManager.instance().getCookies(url: WebUri(target));
+        final cookies =
+            await CookieManager.instance().getCookies(url: WebUri(target));
         return cookies
             .map((c) => {
                   'name': c.name,
@@ -69,7 +77,8 @@ class _LoginWebViewState extends State<LoginWebView> {
     };
     host.onCurrentUrl = () async => _currentUrl;
     host.onCloseWebView = () async {
-      await _controller?.loadUrl(urlRequest: URLRequest(url: WebUri('about:blank')));
+      await _controller?.loadUrl(
+          urlRequest: URLRequest(url: WebUri('about:blank')));
     };
     host.onOpenExternal = (url) async {
       final uri = Uri.tryParse(url);
@@ -101,31 +110,56 @@ class _LoginWebViewState extends State<LoginWebView> {
         _currentUrl = url.toString();
         widget.host.addLog('INFO', 'WebView URL: $_currentUrl');
       },
+      onLoadStop: (controller, url) {
+        if (url != null && url.toString().isNotEmpty) {
+          _currentUrl = url.toString();
+          widget.host
+              .addLog('INFO', 'WebView 主文档加载完成: ${_shortUrl(_currentUrl)}');
+        }
+      },
       shouldOverrideUrlLoading: (controller, navigationAction) async {
         final uri = navigationAction.request.url;
         if (uri == null) return NavigationActionPolicy.ALLOW;
         final scheme = uri.scheme.toLowerCase();
+        final isMainFrame = navigationAction.isForMainFrame;
         // 网页中间跳转页常用 mqqapi://forward/url 试图拉起 QQ 浏览器；WebView 已共享 CookieManager，无需拉起外部 App
         if (scheme == 'mqqapi' && uri.host == 'forward') {
           widget.host.addLog('INFO', '忽略中间页拉起 QQ 跳转: $uri');
           return NavigationActionPolicy.CANCEL;
         }
         // 普通网页请求放行；其余自定义 scheme（wtloginmqq://、mqq://、qq:// 等）都是要拉起外部 App
-        const webSchemes = {'http', 'https', 'about', 'data', 'blob', 'javascript', 'file'};
+        const webSchemes = {
+          'http',
+          'https',
+          'about',
+          'data',
+          'blob',
+          'javascript',
+          'file'
+        };
         if (!webSchemes.contains(scheme)) {
-          widget.host.addLog('INFO', '拦截外部跳转(${uri.scheme}): $uri');
-          try {
-            final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-            if (!ok) widget.host.addLog('WARN', '没有 App 能处理该跳转: $uri');
-          } catch (e) {
-            widget.host.addLog('WARN', '拉起外部 App 失败: $e');
+          widget.host.addLog(
+              'INFO', '拦截外部跳转(${uri.scheme}, mainFrame=$isMainFrame): $uri');
+          // 只有主文档跳转才拉起外部 App，避免子 iframe/广告请求把用户切出登录页
+          if (isMainFrame) {
+            try {
+              final ok =
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+              if (!ok) widget.host.addLog('WARN', '没有 App 能处理该跳转: $uri');
+            } catch (e) {
+              widget.host.addLog('WARN', '拉起外部 App 失败: $e');
+            }
           }
           return NavigationActionPolicy.CANCEL;
         }
         return NavigationActionPolicy.ALLOW;
       },
       onReceivedError: (controller, request, error) {
-        widget.host.addLog('ERROR', 'WebView 加载失败: ${request.url} -> ${error.description}');
+        // 只记录主文档加载失败；子资源（统计脚本/打点域名被拦截或 DNS 失败）不打 ERROR 刷屏
+        if (request.isForMainFrame ?? true) {
+          widget.host.addLog('ERROR',
+              'WebView 主文档加载失败: ${request.url} -> ${error.description}');
+        }
       },
     );
   }

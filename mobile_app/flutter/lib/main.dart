@@ -32,7 +32,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final GlobalKey<_MainTabsState> _mainTabsKey = GlobalKey<_MainTabsState>();
   final List<Map<String, String?>> _pendingAlerts = [];
-  static const MethodChannel _oneKeyChannel = MethodChannel('com.djchelper/onekey');
+  static const MethodChannel _oneKeyChannel =
+      MethodChannel('com.djchelper/onekey');
   bool _showingAlert = false;
   bool _ready = false;
   String _initError = '';
@@ -62,7 +63,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
       return null;
     });
     try {
-      final initial = await _oneKeyChannel.invokeMethod<String>('getInitialCallbackUrl');
+      final initial =
+          await _oneKeyChannel.invokeMethod<String>('getInitialCallbackUrl');
       if (initial != null && initial.isNotEmpty) {
         _handleOneKeyCallback(initial);
       }
@@ -179,7 +181,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
       await _mainTabsKey.currentState?.startRunFromExternal();
       return;
     }
-    unawaited(runAutoUpdateCheck(_runtime, _host, trigger: 'start', context: context));
+    unawaited(runAutoUpdateCheck(_runtime, _host,
+        trigger: 'start', context: context));
   }
 
   @override
@@ -193,159 +196,219 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: AppSettings.themeMode,
       builder: (context, themeMode, _) => MaterialApp(
-      title: 'DNF蚊子腿小助手',
-      navigatorKey: _navigatorKey,
-      theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
-      darkTheme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue, brightness: Brightness.dark),
-      themeMode: themeMode,
-      home: _InheritedHost(
-        host: _host,
-        child: _InheritedRuntime(
-          runtime: _runtime,
-          child: Scaffold(
-            appBar: AppBar(
-              title: const Text('DNF蚊子腿小助手（移动端）'),
-              actions: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Center(
-                    child: Text(
-                      _ready ? 'Python 就绪' : '启动中',
-                      style: TextStyle(color: _ready ? Colors.green : Colors.orange),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            body: ValueListenableBuilder<bool>(
-              valueListenable: _host.webviewVisible,
-              builder: (context, webviewVisible, _) {
-                final screen = MediaQuery.sizeOf(context);
-                return Stack(
-                  children: [
-                    if (!_ready)
-                      Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const CircularProgressIndicator(),
-                            const SizedBox(height: 16),
-                            Text(_initError.isEmpty ? '正在启动本地 Python 运行时...' : '启动失败: $_initError'),
-                          ],
-                        ),
-                      )
-                    else
-                      _MainTabs(key: _mainTabsKey),
-                    // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
-                    // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
-                    Positioned(
-                      left: webviewVisible ? 0 : -10,
-                      top: webviewVisible ? 0 : -10,
-                      width: webviewVisible ? screen.width : 1,
-                      height: webviewVisible ? screen.height : 1,
-                      child: IgnorePointer(
-                        ignoring: !webviewVisible,
-                        child: Column(
-                          children: [
-                            SizedBox(
-                              height: webviewVisible ? MediaQuery.paddingOf(context).top + 48 : 0,
-                              child: webviewVisible
-                                  ? Material(
-                                      color: Theme.of(context).colorScheme.primaryContainer,
-                                      child: Padding(
-                                        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-                                        child: Row(
-                                          children: [
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: ValueListenableBuilder<String>(
-                                                valueListenable: _host.webviewHint,
-                                                builder: (context, hint, _) => hint.isEmpty
-                                                    ? const Text('登录 / 授权（完成后会自动继续）')
-                                                    : Text(
-                                                        hint,
-                                                        style: const TextStyle(
-                                                          fontWeight: FontWeight.bold,
-                                                          color: Colors.redAccent,
-                                                        ),
-                                                      ),
-                                              ),
-                                            ),
-                                            TextButton(
-                                              onPressed: () => _host.webviewVisible.value = false,
-                                              child: const Text('隐藏到后台'),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                            Expanded(child: LoginWebView(host: _host)),
-                          ],
+        title: 'DNF蚊子腿小助手',
+        navigatorKey: _navigatorKey,
+        theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.blue),
+        darkTheme: ThemeData(
+            useMaterial3: true,
+            colorSchemeSeed: Colors.blue,
+            brightness: Brightness.dark),
+        themeMode: themeMode,
+        home: _InheritedHost(
+          host: _host,
+          child: _InheritedRuntime(
+            runtime: _runtime,
+            child: PopScope(
+              canPop: false,
+              onPopInvokedWithResult: (didPop, result) {
+                if (didPop) return;
+                // 登录 WebView 可见时，系统返回键只把登录页隐藏到后台（不退出 App、不破坏登录页历史），
+                // 避免退到空白页后 Python 仍在傻等登录完成
+                if (_host.webviewVisible.value) {
+                  _host.webviewVisible.value = false;
+                  final ctx = _navigatorKey.currentContext;
+                  if (ctx != null) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                          content: Text('登录页已隐藏到后台，登录仍在进行；如需取消请点「停止」')),
+                    );
+                  }
+                } else {
+                  SystemNavigator.pop();
+                }
+              },
+              child: Scaffold(
+                appBar: AppBar(
+                  title: const Text('DNF蚊子腿小助手（移动端）'),
+                  actions: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Center(
+                        child: Text(
+                          _ready ? 'Python 就绪' : '启动中',
+                          style: TextStyle(
+                              color: _ready ? Colors.green : Colors.orange),
                         ),
                       ),
                     ),
-                    // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
-                    // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
-                    if (webviewVisible)
-                      ValueListenableBuilder<String>(
-                        valueListenable: _host.webviewHint,
-                        builder: (context, hint, _) {
-                          if (hint.isEmpty) return const SizedBox.shrink();
-                          // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
-                          return Align(
-                            alignment: const Alignment(0, -0.62),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 20),
-                              child: Material(
-                                elevation: 14,
-                                color: Colors.red.shade700,
-                                borderRadius: BorderRadius.circular(16),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Row(
-                                        children: [
-                                          Icon(Icons.warning_amber_rounded, color: Colors.white, size: 34),
-                                          SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              '需要您手动完成验证',
-                                              style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                  ],
+                ),
+                body: ValueListenableBuilder<bool>(
+                  valueListenable: _host.webviewVisible,
+                  builder: (context, webviewVisible, _) {
+                    final screen = MediaQuery.sizeOf(context);
+                    return Stack(
+                      children: [
+                        if (!_ready)
+                          Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const CircularProgressIndicator(),
+                                const SizedBox(height: 16),
+                                Text(_initError.isEmpty
+                                    ? '正在启动本地 Python 运行时...'
+                                    : '启动失败: $_initError'),
+                              ],
+                            ),
+                          )
+                        else
+                          _MainTabs(key: _mainTabsKey),
+                        // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
+                        // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
+                        Positioned(
+                          left: webviewVisible ? 0 : -10,
+                          top: webviewVisible ? 0 : -10,
+                          width: webviewVisible ? screen.width : 1,
+                          height: webviewVisible ? screen.height : 1,
+                          child: IgnorePointer(
+                            ignoring: !webviewVisible,
+                            child: Column(
+                              children: [
+                                SizedBox(
+                                  height: webviewVisible
+                                      ? MediaQuery.paddingOf(context).top + 48
+                                      : 0,
+                                  child: webviewVisible
+                                      ? Material(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primaryContainer,
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                                top: MediaQuery.paddingOf(
+                                                        context)
+                                                    .top),
+                                            child: Row(
+                                              children: [
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: ValueListenableBuilder<
+                                                      String>(
+                                                    valueListenable:
+                                                        _host.webviewHint,
+                                                    builder: (context, hint,
+                                                            _) =>
+                                                        hint.isEmpty
+                                                            ? const Text(
+                                                                '登录 / 授权（完成后会自动继续）')
+                                                            : Text(
+                                                                hint,
+                                                                style:
+                                                                    const TextStyle(
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
+                                                                  color: Colors
+                                                                      .redAccent,
+                                                                ),
+                                                              ),
+                                                  ),
+                                                ),
+                                                TextButton(
+                                                  onPressed: () => _host
+                                                      .webviewVisible
+                                                      .value = false,
+                                                  child: const Text('隐藏到后台'),
+                                                ),
+                                              ],
                                             ),
                                           ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 10),
-                                      Text(hint, style: const TextStyle(color: Colors.white, fontSize: 16, height: 1.4)),
-                                      Row(
-                                        mainAxisAlignment: MainAxisAlignment.end,
+                                        )
+                                      : null,
+                                ),
+                                Expanded(child: LoginWebView(host: _host)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
+                        // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
+                        if (webviewVisible)
+                          ValueListenableBuilder<String>(
+                            valueListenable: _host.webviewHint,
+                            builder: (context, hint, _) {
+                              if (hint.isEmpty) return const SizedBox.shrink();
+                              // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
+                              return Align(
+                                alignment: const Alignment(0, -0.62),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20),
+                                  child: Material(
+                                    elevation: 14,
+                                    color: Colors.red.shade700,
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          20, 18, 20, 6),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
                                         children: [
-                                          TextButton(
-                                            style: TextButton.styleFrom(foregroundColor: Colors.white),
-                                            onPressed: () => _host.webviewHint.value = '',
-                                            child: const Text('知道了，先隐藏提示'),
+                                          const Row(
+                                            children: [
+                                              Icon(Icons.warning_amber_rounded,
+                                                  color: Colors.white,
+                                                  size: 34),
+                                              SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  '需要您手动完成验证',
+                                                  style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 20,
+                                                      fontWeight:
+                                                          FontWeight.bold),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Text(hint,
+                                              style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 16,
+                                                  height: 1.4)),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                    foregroundColor:
+                                                        Colors.white),
+                                                onPressed: () => _host
+                                                    .webviewHint.value = '',
+                                                child: const Text('知道了，先隐藏提示'),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                  ],
-                );
-              },
+                              );
+                            },
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -403,14 +466,16 @@ class _MainTabsState extends State<_MainTabs> {
           onTap: (i) => setState(() => _index = i),
           items: const [
             BottomNavigationBarItem(icon: Icon(Icons.settings), label: '配置'),
-            BottomNavigationBarItem(icon: Icon(Icons.play_arrow), label: '运行/日志'),
+            BottomNavigationBarItem(
+                icon: Icon(Icons.play_arrow), label: '运行/日志'),
           ],
         ),
       ],
     );
   }
 
-  Future<void> _startRun(HostServer host, PythonRuntime runtime, {bool autoSave = true}) async {
+  Future<void> _startRun(HostServer host, PythonRuntime runtime,
+      {bool autoSave = true}) async {
     if (_running) return;
     if (autoSave) {
       final configState = _configKey.currentState;
@@ -438,7 +503,8 @@ class _MainTabsState extends State<_MainTabs> {
     } finally {
       await NativeBridge.stopRunService();
       if (mounted) setState(() => _running = false);
-      unawaited(runAutoUpdateCheck(runtime, host, trigger: 'end', context: context));
+      unawaited(
+          runAutoUpdateCheck(runtime, host, trigger: 'end', context: context));
     }
   }
 
@@ -530,7 +596,8 @@ class _LogListViewState extends State<_LogListView> {
     final pos = _scrollController.position;
     if (pos.maxScrollExtent - pos.pixels > 0.5 && attempt < 60) {
       _scrollController.jumpTo(pos.maxScrollExtent);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _autoFollow(attempt + 1));
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _autoFollow(attempt + 1));
       return;
     }
     _autoScrolling = false;
@@ -551,11 +618,14 @@ class _LogListViewState extends State<_LogListView> {
 
   bool _onScrollNotification(ScrollNotification notification) {
     if (_autoScrolling) return false;
-    if (notification is ScrollStartNotification && notification.dragDetails != null) {
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
       // 用户手动上翻查看历史日志，暂停自动跟随；回到底部后恢复跟随
       _userDragging = true;
       _stickToBottom = false;
-    } else if (notification is ScrollEndNotification && _userDragging && _scrollController.hasClients) {
+    } else if (notification is ScrollEndNotification &&
+        _userDragging &&
+        _scrollController.hasClients) {
       _userDragging = false;
       final pos = _scrollController.position;
       _stickToBottom = pos.maxScrollExtent - pos.pixels <= 60;
@@ -584,40 +654,40 @@ class _LogListViewState extends State<_LogListView> {
     return ColoredBox(
       color: ansiTheme.background,
       child: Stack(
-      children: [
-        ValueListenableBuilder<List<String>>(
-          valueListenable: widget.host.logs,
-          builder: (context, lines, _) {
-            _scheduleScrollToBottom();
-            return NotificationListener<ScrollNotification>(
-              onNotification: _onScrollNotification,
-              child: _logList(lines, ansiTheme),
-            );
-          },
-        ),
-        Positioned(
-          right: 8,
-          bottom: 8,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.small(
-                heroTag: null,
-                tooltip: '跳到最上面',
-                onPressed: _jumpToTop,
-                child: const Icon(Icons.vertical_align_top, size: 18),
-              ),
-              const SizedBox(height: 8),
-              FloatingActionButton.small(
-                heroTag: null,
-                tooltip: '跳到最下面',
-                onPressed: _jumpToBottom,
-                child: const Icon(Icons.vertical_align_bottom, size: 18),
-              ),
-            ],
+        children: [
+          ValueListenableBuilder<List<String>>(
+            valueListenable: widget.host.logs,
+            builder: (context, lines, _) {
+              _scheduleScrollToBottom();
+              return NotificationListener<ScrollNotification>(
+                onNotification: _onScrollNotification,
+                child: _logList(lines, ansiTheme),
+              );
+            },
           ),
-        ),
-      ],
+          Positioned(
+            right: 8,
+            bottom: 8,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloatingActionButton.small(
+                  heroTag: null,
+                  tooltip: '跳到最上面',
+                  onPressed: _jumpToTop,
+                  child: const Icon(Icons.vertical_align_top, size: 18),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  heroTag: null,
+                  tooltip: '跳到最下面',
+                  onPressed: _jumpToBottom,
+                  child: const Icon(Icons.vertical_align_bottom, size: 18),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -631,7 +701,8 @@ class _InheritedRuntime extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<_InheritedRuntime>()!.runtime;
 
   @override
-  bool updateShouldNotify(covariant _InheritedRuntime oldWidget) => oldWidget.runtime != runtime;
+  bool updateShouldNotify(covariant _InheritedRuntime oldWidget) =>
+      oldWidget.runtime != runtime;
 }
 
 class _InheritedHost extends InheritedWidget {
@@ -642,5 +713,6 @@ class _InheritedHost extends InheritedWidget {
       context.dependOnInheritedWidgetOfExactType<_InheritedHost>()!.host;
 
   @override
-  bool updateShouldNotify(covariant _InheritedHost oldWidget) => oldWidget.host != host;
+  bool updateShouldNotify(covariant _InheritedHost oldWidget) =>
+      oldWidget.host != host;
 }

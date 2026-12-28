@@ -978,21 +978,35 @@ class QQLogin:
                 all_filled = False
         return all_filled
 
+    @staticmethod
+    def _fill_optional_cookies(cookies: dict, lr: LoginResult, names: list[tuple[str, str]]) -> None:
+        for cookie_name, field_name in names:
+            if not getattr(lr, field_name, "") and cookies.get(cookie_name):
+                setattr(lr, field_name, cookies[cookie_name])
+
     def _collect_mode_cookies(self, browser: MobileBrowser, login_mode: str, lr: LoginResult) -> None:
-        # 先访问该模式的默认落地页，拿该域名下的 p_skey / vuserid
+        # vuserid 在 PC 早已不再主动获取（恒为空），只作为可选字段顺带读取，绝不阻塞等待；
+        # 先读当前落地页 Cookie（不重新加载页面），拿不到 p_skey 再后台打开 s_url 兜底。
         _, _, s_url = LOGIN_URL_TABLE.get(login_mode, LOGIN_URL_TABLE["normal"])
-        try:
-            browser.open(s_url, visible=False)
-            time.sleep(1.5)
-            deadline = time.time() + 6
-            mappings = [("p_skey", "p_skey"), ("vuserid", "vuserid")]
-            while time.time() < deadline:
-                _raise_if_stopped()
-                if self._collect_cookies_once(browser, lr, mappings, cookie_url=s_url):
-                    break
-                time.sleep(0.5)
-        except Exception as e:  # noqa: BLE001
-            self._log(f"访问 {s_url} 获取 p_skey 失败: {e}")
+        mappings = [("p_skey", "p_skey"), ("vuserid", "vuserid")]
+        deadline = time.time() + 2.0
+        while time.time() < deadline and not lr.p_skey:
+            _raise_if_stopped()
+            self._fill_optional_cookies(self._read_cookie_map(browser, url=s_url), lr, mappings)
+            if not lr.p_skey:
+                time.sleep(0.4)
+        if not lr.p_skey:
+            try:
+                browser.open(s_url, visible=False)
+                deadline = time.time() + 4.0
+                while time.time() < deadline and not lr.p_skey:
+                    _raise_if_stopped()
+                    self._fill_optional_cookies(self._read_cookie_map(browser, url=s_url), lr, mappings)
+                    if not lr.p_skey:
+                        time.sleep(0.4)
+            except Exception as e:  # noqa: BLE001
+                self._log(f"访问 {s_url} 获取 p_skey 失败: {e}")
+        self._log(f"Cookie 采集完成 mode={login_mode} p_skey_len={len(lr.p_skey)}")
 
         for url, mappings in MODE_COOKIE_TARGETS.get(login_mode, []):
             try:
@@ -1070,7 +1084,7 @@ class QQLogin:
                     one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
                     while time.time() < one_key_deadline:
                         _raise_if_stopped()
-                        ck = self._read_cookie_map(browser)
+                        ck = self._read_cookie_map(browser, url="https://qq.com/")
                         if ck.get("skey") and ck.get("uin"):
                             lr.uin = ck.get("uin", "")
                             lr.skey = ck["skey"]
@@ -1102,16 +1116,40 @@ class QQLogin:
             last_hint = ""
             resubmit_count = 0
             resubmit_at = time.time() + 15
+            blank_since = None
+            blank_reload_count = 0
             while time.time() < deadline and not lr.skey:
                 _raise_if_stopped()
-                ck = {c["name"]: c["value"] for c in browser.get_cookies()}
+                # 显式按 .qq.com 域名读 Cookie：不依赖当前页面 URL（避免落在空白页/错误页/跳转中间页时读不到 skey）
+                try:
+                    cookie_list = browser.get_cookies("https://qq.com/")
+                except Exception as e:  # noqa: BLE001
+                    cookie_list = []
+                    self._log(f"读取 Cookie 异常: {e}")
+                ck = {c["name"]: c["value"] for c in cookie_list}
                 if ck.get("skey") and ck.get("uin"):
                     lr.uin = ck.get("uin", "")
                     lr.skey = ck["skey"]
                     break
+                # 若页面长期停留在 about:blank（如 loadUrl 被吞或历史回退到空白页），最多自动重开登录页 2 次自救
+                try:
+                    cur_url = str(browser.current_url or "")
+                except Exception:  # noqa: BLE001
+                    cur_url = ""
+                if cur_url in ("", "about:blank"):
+                    if blank_since is None:
+                        blank_since = time.time()
+                    elif time.time() - blank_since > 10 and blank_reload_count < 2:
+                        blank_reload_count += 1
+                        self._log(f"页面连续空白超过10秒，重新加载登录页（第{blank_reload_count}次）...")
+                        browser.open(login_url, visible=True)
+                        blank_since = time.time()
+                else:
+                    blank_since = None
                 if time.time() - last_log >= 5:
                     info = self._page_info(browser)
-                    self._log(f"等待登录完成... {info}")
+                    cks_desc = ",".join(f"{c.get('name')}@{c.get('domain')}" for c in cookie_list[:15])
+                    self._log(f"等待登录完成... {info} | qq_cookies=[{cks_desc}]")
                     hint = ""
                     if '"cap":true' in info:
                         hint = "需要完成滑块/选图验证，请在下方页面操作"
@@ -1150,7 +1188,12 @@ class QQLogin:
                 self._log(f"移动端登录超时未获取到 skey（mode={login_mode}, auto={auto}）")
                 # 与 PC 端契约一致：登录失败抛异常，避免调用方把空 uin/skey 当成功结果落盘
                 raise TimeoutError(f"移动端登录超时未获取到 skey（mode={login_mode}, auto={auto}）")
-            self._log(f"获取到 uin/skey（uin 尾号 {lr.uin[-4:]}）")
+            self._log(f"获取到 uin/skey（uin 尾号 {lr.uin[-4:]}），登录页切换到后台继续收尾")
+            # 拿到 skey 立即隐藏 WebView 切回 App，不再让用户盯着 s_url 白屏/落地页等后续 Cookie 采集
+            try:
+                browser.hide()
+            except Exception:  # noqa: BLE001
+                pass
             if login_mode == self.login_mode_djc:
                 return self._finish_djc_oauth(browser, lr)
             if login_mode == self.login_mode_xinyue:

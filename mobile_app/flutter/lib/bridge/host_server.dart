@@ -25,6 +25,7 @@ class HostServer {
 
   final Completer<int> readyCompleter = Completer<int>();
   final ValueNotifier<List<String>> logs = ValueNotifier<List<String>>([]);
+
   /// 登录/授权时展示全屏 WebView，供用户扫码/输入/滑块验证；browser.open(visible=true) 打开，browser.close 隐藏
   final ValueNotifier<bool> webviewVisible = ValueNotifier<bool>(false);
 
@@ -61,8 +62,9 @@ class HostServer {
     if (logFilePath.isNotEmpty) {
       // 调试用：同步追加到文件，方便 adb 直接读取运行日志；落盘文件保留纯文本，去掉 ANSI 颜色码
       try {
-        File(logFilePath)
-            .writeAsStringSync('${DateTime.now().toIso8601String()} ${stripAnsi(line)}\n', mode: FileMode.append);
+        File(logFilePath).writeAsStringSync(
+            '${DateTime.now().toIso8601String()} ${stripAnsi(line)}\n',
+            mode: FileMode.append);
       } catch (_) {}
     }
   }
@@ -85,7 +87,8 @@ class HostServer {
     }
   }
 
-  void _respond(HttpRequest req, Map<String, dynamic> payload, {int statusCode = 200}) {
+  void _respond(HttpRequest req, Map<String, dynamic> payload,
+      {int statusCode = 200}) {
     req.response.statusCode = statusCode;
     req.response.headers.contentType = ContentType.json;
     req.response.write(jsonEncode(payload));
@@ -101,7 +104,8 @@ class HostServer {
         addLog('INFO', 'Python 运行时已就绪 (port=$port)');
         return true;
       case 'runtime.log':
-        addLog(p['level'] as String? ?? 'INFO', p['text'] as String? ?? '', raw: p['formatted'] == true);
+        addLog(p['level'] as String? ?? 'INFO', p['text'] as String? ?? '',
+            raw: p['formatted'] == true);
         return true;
       case 'runtime.print':
         addLog('PRINT', p['text'] as String? ?? '');
@@ -121,15 +125,18 @@ class HostServer {
         return true;
       case 'browser.open':
         if (p['visible'] == true) webviewVisible.value = true;
+        if (p['visible'] == false) webviewVisible.value = false;
         if (onOpenUrl != null) {
-          await onOpenUrl!(p['url'] as String? ?? '', p['userAgent'] as String? ?? '');
+          await onOpenUrl!(
+              p['url'] as String? ?? '', p['userAgent'] as String? ?? '');
         }
         return true;
       case 'browser.eval':
         if (onEvalJs != null) return await onEvalJs!(p['js'] as String? ?? '');
         return null;
       case 'browser.cookies':
-        if (onGetCookies != null) return await onGetCookies!(p['url'] as String? ?? '');
+        if (onGetCookies != null)
+          return await onGetCookies!(p['url'] as String? ?? '');
         return [];
       case 'browser.clear':
         if (onClearCookies != null) await onClearCookies!();
@@ -148,7 +155,8 @@ class HostServer {
         webviewVisible.value = true;
         return true;
       case 'browser.openExternal':
-        if (onOpenExternal != null) await onOpenExternal!(p['url'] as String? ?? '');
+        if (onOpenExternal != null)
+          await onOpenExternal!(p['url'] as String? ?? '');
         return true;
       case 'browser.onResume':
         if (onResume != null) await onResume!();
@@ -160,7 +168,8 @@ class HostServer {
     }
   }
 
-  Future<dynamic> callPython(String method, [Map<String, dynamic> params = const {}]) async {
+  Future<dynamic> callPython(String method,
+      [Map<String, dynamic> params = const {}]) async {
     final port = _pythonPort;
     if (port == null) throw Exception('Python 运行时尚未就绪');
     final client = HttpClient();
@@ -168,7 +177,8 @@ class HostServer {
       final req = await client.post('127.0.0.1', port, '/');
       req.headers.contentType = ContentType.json;
       req.headers.set('x-djc-token', authToken);
-      final payload = utf8.encode(jsonEncode({'method': method, 'params': params}));
+      final payload =
+          utf8.encode(jsonEncode({'method': method, 'params': params}));
       req.contentLength = payload.length;
       req.add(payload);
       final resp = await req.close();

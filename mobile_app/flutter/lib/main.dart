@@ -8,8 +8,10 @@ import 'bridge/debug_runner.dart';
 import 'bridge/host_server.dart';
 import 'bridge/native_bridge.dart';
 import 'bridge/python_runtime.dart';
+import 'ui/center_toast.dart';
 import 'ui/config_page.dart';
 import 'ui/overview_cards.dart';
+import 'ui/save_run_bottom_bar.dart';
 import 'util/ansi_text.dart';
 import 'util/app_settings.dart';
 import 'webview/login_webview.dart';
@@ -38,6 +40,9 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   bool _showingAlert = false;
   bool _ready = false;
   String _initError = '';
+  bool _slowInit = false;
+  Timer? _initSlowTimer;
+  Map<String, dynamic> _meta = <String, dynamic>{};
   bool _loginToastVisible = false;
   Timer? _loginToastTimer;
   String? _pendingOneKeyUrl;
@@ -45,6 +50,11 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   @override
   void initState() {
     super.initState();
+    _initSlowTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && !_ready && _initError.isEmpty) {
+        setState(() => _slowInit = true);
+      }
+    });
     _host.loginToastTick.addListener(_showLoginToastBriefly);
     _host.onAlert = _onAlert;
     NativeBridge.setMethodCallHandler((call) async {
@@ -166,13 +176,138 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     try {
       await _runtime.start();
       await _runtime.waitReady();
+      try {
+        final meta = await _runtime.call('config.meta');
+        if (meta is Map) {
+          _meta = Map<String, dynamic>.from(meta);
+        }
+      } catch (_) {}
       if (mounted) setState(() => _ready = true);
       unawaited(runPendingDebugTasks(_host, _runtime));
       unawaited(_afterReady());
     } catch (e) {
+      _initSlowTimer?.cancel();
       if (mounted) setState(() => _initError = '$e');
       _host.addLog('ERROR', '运行时启动失败: $e');
     }
+  }
+
+  void _retryInit() {
+    setState(() {
+      _initError = '';
+      _slowInit = false;
+    });
+    _initSlowTimer?.cancel();
+    _initSlowTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted && !_ready && _initError.isEmpty) {
+        setState(() => _slowInit = true);
+      }
+    });
+    unawaited(_startRuntime());
+  }
+
+  Widget _buildAppTitle() {
+    final version = '${_meta['version'] ?? ''}'.trim();
+    final verTime = '${_meta['ver_time'] ?? ''}'.trim();
+    final author = '${_meta['author'] ?? '风之凌殇'}'.trim();
+    final face = '${_meta['randomFace'] ?? ''}'.trim();
+    final parts = <String>[
+      'v$version',
+      if (verTime.isNotEmpty) verTime,
+      if (author.isNotEmpty) 'by$author',
+      if (face.isNotEmpty) face,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Text('DNF蚊子腿小助手', maxLines: 1, overflow: TextOverflow.ellipsis),
+        if (version.isNotEmpty)
+          Text(
+            parts.join('  '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.normal),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSplash(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: scheme.surface,
+      width: double.infinity,
+      height: double.infinity,
+      child: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(32),
+            child: _initError.isNotEmpty
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.error_outline, size: 56, color: scheme.error),
+                      const SizedBox(height: 16),
+                      const Text('初始化失败',
+                          style: TextStyle(
+                              fontSize: 18, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 12),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 160),
+                        child: SingleChildScrollView(
+                          child: Text(_initError,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: scheme.onSurfaceVariant)),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: _retryInit,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('重试初始化'),
+                      ),
+                      const SizedBox(height: 8),
+                      Text('也可彻底关闭应用后重新打开',
+                          style: TextStyle(
+                              fontSize: 12, color: scheme.onSurfaceVariant)),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: Image.asset('assets/app_icon.png',
+                            width: 88, height: 88),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text('DNF蚊子腿小助手',
+                          style: TextStyle(
+                              fontSize: 22, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 28),
+                      const SizedBox(
+                        width: 200,
+                        child: LinearProgressIndicator(minHeight: 3),
+                      ),
+                      const SizedBox(height: 14),
+                      Text('正在初始化，请稍候…',
+                          style: TextStyle(
+                              fontSize: 13, color: scheme.onSurfaceVariant)),
+                      if (_slowInit) ...[
+                        const SizedBox(height: 8),
+                        Text('首次初始化较慢，请耐心等待',
+                            style: TextStyle(
+                                fontSize: 12, color: scheme.onSurfaceVariant)),
+                      ],
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _afterReady() async {
@@ -200,6 +335,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   @override
   void dispose() {
     _loginToastTimer?.cancel();
+    _initSlowTimer?.cancel();
     _host.loginToastTick.removeListener(_showLoginToastBriefly);
     _host.dispose();
     super.dispose();
@@ -251,7 +387,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                   appBar: logFs
                       ? null
                       : AppBar(
-                          title: const Text('DNF蚊子腿小助手（移动端）'),
+                          toolbarHeight: 62,
+                          title: _buildAppTitle(),
                           actions: [
                             AnimatedBuilder(
                               animation: Listenable.merge([
@@ -289,18 +426,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                       return Stack(
                         children: [
                           if (!_ready)
-                            Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const CircularProgressIndicator(),
-                                  const SizedBox(height: 16),
-                                  Text(_initError.isEmpty
-                                      ? '正在启动本地 Python 运行时...'
-                                      : '启动失败: $_initError'),
-                                ],
-                              ),
-                            )
+                            _buildSplash(context)
                           else
                             SafeArea(
                               top: logFs,
@@ -558,16 +684,23 @@ class _MainTabs extends StatefulWidget {
 
 class _MainTabsState extends State<_MainTabs> {
   final GlobalKey<ConfigPageState> _configKey = GlobalKey<ConfigPageState>();
+  final ValueNotifier<bool> _configBusy = ValueNotifier<bool>(true);
   int _index = 0;
   bool _running = false;
   bool _showFullLogPrefix = false;
+
+  @override
+  void dispose() {
+    _configBusy.dispose();
+    super.dispose();
+  }
 
   Future<void> startRunFromExternal() async {
     if (!mounted) return;
     setState(() => _index = 1);
     final host = _InheritedHost.of(context);
     final runtime = _InheritedRuntime.of(context);
-    await _startRun(host, runtime, autoSave: false);
+    await _startRun(host, runtime, autoSave: true);
   }
 
   Future<void> stopRunFromExternal() async {
@@ -591,7 +724,8 @@ class _MainTabsState extends State<_MainTabs> {
                 key: _configKey,
                 runtime: runtime,
                 running: _running,
-                onSaveAndRun: startRunFromExternal,
+                showBottomBar: false,
+                busyNotifier: _configBusy,
               ),
               _buildLogPage(host, runtime),
             ],
@@ -601,22 +735,50 @@ class _MainTabsState extends State<_MainTabs> {
           valueListenable: host.logFullscreen,
           builder: (context, logFs, _) {
             if (logFs) return const SizedBox.shrink();
-            return BottomNavigationBar(
-              currentIndex: _index,
-              onTap: (i) {
-                setState(() => _index = i);
-                if (host.logFullscreen.value) host.logFullscreen.value = false;
-              },
-              items: const [
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.settings), label: '配置'),
-                BottomNavigationBarItem(
-                    icon: Icon(Icons.play_arrow), label: '运行/日志'),
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildSharedBottomBar(host, runtime),
+                BottomNavigationBar(
+                  currentIndex: _index,
+                  onTap: (i) {
+                    setState(() => _index = i);
+                    if (host.logFullscreen.value) {
+                      host.logFullscreen.value = false;
+                    }
+                  },
+                  items: const [
+                    BottomNavigationBarItem(
+                        icon: Icon(Icons.settings), label: '配置'),
+                    BottomNavigationBarItem(
+                        icon: Icon(Icons.play_arrow), label: '运行/日志'),
+                  ],
+                ),
               ],
             );
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildSharedBottomBar(HostServer host, PythonRuntime runtime) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: _configBusy,
+      builder: (context, busy, _) => SaveRunBottomBar(
+        running: _running,
+        busy: busy,
+        onSave: () {
+          _configKey.currentState?.saveConfig(showMessage: true);
+        },
+        onSaveAndRun: () {
+          setState(() => _index = 1);
+          unawaited(_startRun(host, runtime, autoSave: true));
+        },
+        onStop: () {
+          unawaited(_stopRun(host, runtime));
+        },
+      ),
     );
   }
 
@@ -632,9 +794,12 @@ class _MainTabsState extends State<_MainTabs> {
           host.addLog('ERROR', '配置保存失败，已取消运行');
           return;
         }
+        if (mounted) showCenterToast(context, '已自动保存配置');
       }
     }
     if (!mounted) return;
+    // 每次新运行先清空上一轮界面日志与概览卡片，避免新旧日志混在一起找不到本次起点
+    host.clearLogs();
     // 通知权限弹窗不应阻塞运行（iOS 上 requestAuthorization 会等待用户点击；未授权也不影响运行）
     unawaited(NativeBridge.requestNotificationPermission());
     await NativeBridge.startRunService();
@@ -655,6 +820,10 @@ class _MainTabsState extends State<_MainTabs> {
   }
 
   Future<void> _stopRun(HostServer host, PythonRuntime runtime) async {
+    if (mounted) {
+      showCenterToast(context, '已请求停止，需等当前活动结束才会停止',
+          duration: const Duration(milliseconds: 2200));
+    }
     host.addLog('WARN', '请求停止运行...');
     try {
       final res = await runtime.call('runtime.stop');
@@ -745,25 +914,18 @@ class _MainTabsState extends State<_MainTabs> {
           builder: (context, logFs, _) {
             if (logFs) return const SizedBox.shrink();
             return Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(14, 6, 8, 4),
               child: Row(
                 children: [
                   Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed:
-                          _running ? null : () => _startRun(host, runtime),
-                      icon: const Icon(Icons.play_circle),
-                      label: Text(_running ? '运行中...' : '运行小助手'),
+                    child: Text(
+                      _running ? '正在运行（底部可停止）' : '运行日志',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                  if (_running) ...[
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _stopRun(host, runtime),
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      label: const Text('停止'),
-                    ),
-                  ],
                   IconButton(
                     tooltip: _showFullLogPrefix
                         ? '当前为完整前缀，点击切换简洁正文'
@@ -858,6 +1020,30 @@ class _LogListViewState extends State<_LogListView> {
   bool _autoScrolling = false;
   bool _userDragging = false;
   double _dragAccum = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.host.logClearTick.addListener(_onLogsCleared);
+  }
+
+  void _onLogsCleared() {
+    _stickToBottom = true;
+    _userDragging = false;
+    _autoScrolling = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.minScrollExtent);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.host.logClearTick.removeListener(_onLogsCleared);
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   void _jumpToOffset(double target, {bool animate = true}) {
     if (!_scrollController.hasClients) return;

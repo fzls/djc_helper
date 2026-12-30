@@ -46,14 +46,19 @@ for arg in "$@"; do
   esac
 done
 
-# 定位 python（Linux/macOS 一般为 python3，Windows Git Bash 为 python）
+# 定位 python（Linux/macOS 一般为 python3；Windows Git Bash 的 python3 可能是商店 stub，需实际运行探测）
 PYTHON_BIN="${PYTHON_BIN:-}"
 if [ -z "$PYTHON_BIN" ]; then
-  if command -v python3 >/dev/null 2>&1; then
-    PYTHON_BIN="python3"
-  else
-    PYTHON_BIN="python"
-  fi
+  for cand in python3 python; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys' >/dev/null 2>&1; then
+      PYTHON_BIN="$cand"
+      break
+    fi
+  done
+fi
+if [ -z "$PYTHON_BIN" ]; then
+  echo "未找到可用的 Python 解释器（尝试 python3 / python 均失败）" >&2
+  exit 1
 fi
 
 # 若 PATH 中没有 flutter，尝试从 android/local.properties 的 flutter.sdk 定位（方便未配置 PATH 的本地环境）

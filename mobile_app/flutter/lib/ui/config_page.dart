@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../bridge/python_runtime.dart';
 import 'account_detail_page.dart';
+import 'center_toast.dart';
 import 'common_config_tab.dart';
 import 'config_widgets.dart';
 import 'other_tab.dart';
@@ -12,16 +13,31 @@ import 'qr_import_page.dart';
 class ConfigPage extends StatefulWidget {
   final PythonRuntime runtime;
   final bool running;
+
   /// 保存配置后触发运行（由外层切到运行/日志页并调用 runtime.start）
   final Future<void> Function()? onSaveAndRun;
 
-  const ConfigPage({super.key, required this.runtime, this.running = false, this.onSaveAndRun});
+  /// 外部主框架接管底部操作条时传 false，避免重复显示两条按钮栏
+  final bool showBottomBar;
+
+  /// 可选外部 busy 监听：_loading / _saving 变化时同步通知外层底部操作条禁用按钮
+  final ValueNotifier<bool>? busyNotifier;
+
+  const ConfigPage({
+    super.key,
+    required this.runtime,
+    this.running = false,
+    this.onSaveAndRun,
+    this.showBottomBar = true,
+    this.busyNotifier,
+  });
 
   @override
   State<ConfigPage> createState() => ConfigPageState();
 }
 
-class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMixin {
+class ConfigPageState extends State<ConfigPage>
+    with SingleTickerProviderStateMixin {
   late final TabController _tabController;
   int _tabIndex = 0;
 
@@ -51,11 +67,16 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     super.dispose();
   }
 
+  void _syncBusy() {
+    widget.busyNotifier?.value = _loading || _saving;
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
       _error = null;
     });
+    _syncBusy();
     try {
       final results = await Future.wait([
         widget.runtime.call('config.get'),
@@ -69,12 +90,14 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
         _meta = Map<String, dynamic>.from(results[2] as Map);
         _loading = false;
       });
+      _syncBusy();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = '$e';
         _loading = false;
       });
+      _syncBusy();
     }
   }
 
@@ -91,10 +114,11 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
       return false;
     }
     setState(() => _saving = true);
+    _syncBusy();
     try {
       await widget.runtime.call('config.save', {'raw': _raw});
       if (mounted && showMessage) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('配置已保存')));
+        showCenterToast(context, '配置已保存');
       }
       return true;
     } catch (e) {
@@ -103,7 +127,10 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
       }
       return false;
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+        _syncBusy();
+      }
     }
   }
 
@@ -129,7 +156,10 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
       builder: (_) => const AlertDialog(
         content: Row(
           children: [
-            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
+            SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.5)),
             SizedBox(width: 16),
             Expanded(child: Text('正在从电脑获取并导入配置...')),
           ],
@@ -137,10 +167,13 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
       ),
     );
     try {
-      final res = asJsonMap(await widget.runtime.call('config.importFromQr', {'text': scanned}));
+      final res = asJsonMap(
+          await widget.runtime.call('config.importFromQr', {'text': scanned}));
       if (!mounted) return;
       Navigator.of(context).pop();
-      final names = ((res['account_names'] as List?) ?? const []).map((e) => '$e').join('、');
+      final names = ((res['account_names'] as List?) ?? const [])
+          .map((e) => '$e')
+          .join('、');
       await _load();
       if (!mounted) return;
       await showMessageDialog(
@@ -165,7 +198,8 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     try {
       final res = asJsonMap(await widget.runtime.call('login.clearStatus'));
       if (!mounted) return;
-      await showMessageDialog(context, '清除完毕', '${res['message'] ?? '登录状态已经清除完毕'}');
+      await showMessageDialog(
+          context, '清除完毕', '${res['message'] ?? '登录状态已经清除完毕'}');
     } catch (e) {
       if (mounted) await showMessageDialog(context, '清除失败', '$e');
     }
@@ -173,8 +207,10 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
 
   Future<void> _addAccount() async {
     final accounts = ensureList(_raw, 'account_configs');
-    final existingNames = accounts.map((a) => '${asJsonMap(a)['name'] ?? ''}').toSet();
-    final controller = TextEditingController(text: '默认账号名-${accounts.length + 1}');
+    final existingNames =
+        accounts.map((a) => '${asJsonMap(a)['name'] ?? ''}').toSet();
+    final controller =
+        TextEditingController(text: '默认账号名-${accounts.length + 1}');
     String? errorText;
     final name = await showDialog<String>(
       context: context,
@@ -191,7 +227,9 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('取消')),
             FilledButton(
               onPressed: () {
                 final text = controller.text;
@@ -213,13 +251,15 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     );
     if (name == null || name.isEmpty) return;
     try {
-      final res = asJsonMap(await widget.runtime.call('config.newAccount', {'name': name}));
+      final res = asJsonMap(
+          await widget.runtime.call('config.newAccount', {'name': name}));
       final account = asJsonMap(res['account']);
       if (!mounted) return;
       setState(() {
         accounts.add(account);
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('添加成功，请继续编辑并记得保存')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('添加成功，请继续编辑并记得保存')));
       _openAccount(account);
     } catch (e) {
       if (mounted) await showMessageDialog(context, '添加失败', '$e');
@@ -231,23 +271,25 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     final name = '${account['name'] ?? ''}';
     final accounts = ensureList(_raw, 'account_configs');
     setState(() {
-      accounts.removeWhere((a) => identical(a, account) || asJsonMap(a)['name'] == name);
+      accounts.removeWhere(
+          (a) => identical(a, account) || asJsonMap(a)['name'] == name);
     });
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('删除成功，请记得保存配置')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('删除成功，请记得保存配置')));
   }
 
   void _openAccount(JsonMap account) {
     Navigator.of(context)
         .push(MaterialPageRoute<void>(
-          builder: (_) => AccountDetailPage(
-            runtime: widget.runtime,
-            account: account,
-            meta: _meta,
-            switches: _switches,
-            onSave: () => saveConfig(showMessage: true),
-            onDelete: () => _deleteAccount(account),
-          ),
-        ))
+      builder: (_) => AccountDetailPage(
+        runtime: widget.runtime,
+        account: account,
+        meta: _meta,
+        switches: _switches,
+        onSave: () => saveConfig(showMessage: true),
+        onDelete: () => _deleteAccount(account),
+      ),
+    ))
         .then((_) {
       if (mounted) setState(() {});
     });
@@ -303,7 +345,8 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
                 child: Text(
                   '共 ${accounts.length} 个账号',
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
               ),
             ],
@@ -313,7 +356,9 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
           child: Text(
             '点击账号可编辑完整配置；登录态会在运行前自动触发并缓存到本机。',
-            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),
         if (accounts.isEmpty)
@@ -327,7 +372,9 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
           final name = '${acc['name'] ?? ''}';
           final enabled = acc['enable'] == true;
           final loginMode = '${acc['login_mode'] ?? 'qr_login'}';
-          final modeLabel = loginModeLabels[loginMode == 'by_hand' ? 'qr_login' : loginMode] ?? loginMode;
+          final modeLabel = loginModeLabels[
+                  loginMode == 'by_hand' ? 'qr_login' : loginMode] ??
+              loginMode;
           final qq = '${ai['account'] ?? ''}';
           final qqText = qq.isEmpty || qq == defaultAccount ? '' : ' · QQ $qq';
           return Card(
@@ -335,7 +382,9 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
             child: ListTile(
               leading: Icon(
                 enabled ? Icons.account_circle : Icons.person_off_outlined,
-                color: enabled ? Theme.of(context).colorScheme.primary : Theme.of(context).colorScheme.outline,
+                color: enabled
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.outline,
               ),
               title: Text(name.isEmpty ? '（未命名账号）' : name),
               subtitle: Text('${enabled ? '已启用' : '未启用'} · $modeLabel$qqText'),
@@ -348,12 +397,12 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
     );
   }
 
-  Future<void> _saveAndRun() async {
+  Future<void> saveAndRun() async {
     final ok = await saveConfig(showMessage: false);
     if (!ok || !mounted) return;
     final callback = widget.onSaveAndRun;
     if (callback == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('配置已保存')));
+      showCenterToast(context, '配置已保存');
       return;
     }
     await callback();
@@ -388,9 +437,11 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   visualDensity: VisualDensity.compact,
                 ),
-                onPressed: disabled ? null : () => saveConfig(showMessage: true),
+                onPressed:
+                    disabled ? null : () => saveConfig(showMessage: true),
                 icon: const Icon(Icons.save_outlined, size: 18),
-                label: Text(saveLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+                label: Text(saveLabel,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
             const SizedBox(width: 8),
@@ -401,11 +452,15 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   visualDensity: VisualDensity.compact,
                 ),
-                onPressed: disabled ? null : _saveAndRun,
+                onPressed: disabled ? null : saveAndRun,
                 icon: _saving
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.play_circle_outline, size: 18),
-                label: Text(runLabel, maxLines: 1, overflow: TextOverflow.ellipsis),
+                label: Text(runLabel,
+                    maxLines: 1, overflow: TextOverflow.ellipsis),
               ),
             ),
           ],
@@ -453,13 +508,20 @@ class ConfigPageState extends State<ConfigPage> with SingleTickerProviderStateMi
             index: _tabIndex,
             children: [
               TickerMode(enabled: _tabIndex == 0, child: _buildAccountsTab()),
-              TickerMode(enabled: _tabIndex == 1, child: CommonConfigTab(raw: _raw, onChanged: _onChanged)),
-              TickerMode(enabled: _tabIndex == 2, child: PayTab(runtime: widget.runtime, raw: _raw, meta: _meta)),
-              TickerMode(enabled: _tabIndex == 3, child: OtherTab(runtime: widget.runtime, meta: _meta)),
+              TickerMode(
+                  enabled: _tabIndex == 1,
+                  child: CommonConfigTab(raw: _raw, onChanged: _onChanged)),
+              TickerMode(
+                  enabled: _tabIndex == 2,
+                  child:
+                      PayTab(runtime: widget.runtime, raw: _raw, meta: _meta)),
+              TickerMode(
+                  enabled: _tabIndex == 3,
+                  child: OtherTab(runtime: widget.runtime, meta: _meta)),
             ],
           ),
         ),
-        _buildSaveBar(),
+        if (widget.showBottomBar) _buildSaveBar(),
       ],
     );
   }

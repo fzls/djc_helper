@@ -395,11 +395,19 @@ def cmd_config_import_from_qr(params: dict) -> dict:
     }
 
 
+_APP_RANDOM_FACE = ""
+
+
 def cmd_config_meta(params: dict) -> dict:
+    global _APP_RANDOM_FACE
     import game_info
+    import util
     from config_cloud import config_cloud
     from setting import dnf_area_server_list_config
     from version import now_version, ver_time
+
+    if not _APP_RANDOM_FACE:
+        _APP_RANDOM_FACE = util.get_random_face()
 
     servers = []
     for area in dnf_area_server_list_config():
@@ -419,6 +427,8 @@ def cmd_config_meta(params: dict) -> dict:
     return {
         "version": now_version,
         "ver_time": ver_time,
+        "author": "风之凌殇",
+        "randomFace": _APP_RANDOM_FACE,
         "defaultAccount": "123456789",
         "defaultUin": "o123456789",
         "arkLotteryActId": 10018,

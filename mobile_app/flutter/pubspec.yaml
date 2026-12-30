@@ -26,5 +26,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/config.mobile.template.toml
+    - assets/app_icon.png
     - assets/alipay_redpacket_1.jpg
     - assets/alipay_redpacket_2.jpg

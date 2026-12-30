@@ -112,9 +112,13 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
   }
 
   String _formatSchedule(Map<String, dynamic> schedule) {
-    final hour = ((schedule['hour'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0');
-    final minute = ((schedule['minute'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0');
-    final days = ((schedule['weekdays'] as List?) ?? const []).map((e) => (e as num).toInt()).toSet();
+    final hour =
+        ((schedule['hour'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0');
+    final minute =
+        ((schedule['minute'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0');
+    final days = ((schedule['weekdays'] as List?) ?? const [])
+        .map((e) => (e as num).toInt())
+        .toSet();
     String dayText;
     if (days.isEmpty || days.length == 7) {
       dayText = '每天';
@@ -131,7 +135,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
       minute: (existing?['minute'] as num?)?.toInt() ?? 0,
     );
     var days = <int>{
-      for (final raw in ((existing?['weekdays'] as List?) ?? const [])) (raw as num).toInt(),
+      for (final raw in ((existing?['weekdays'] as List?) ?? const []))
+        (raw as num).toInt(),
     };
     if (existing == null) {
       days = <int>{1, 2, 3, 4, 5, 6, 7};
@@ -161,7 +166,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                           setDialogState(() => time = picked);
                         }
                       },
-                      child: Text('${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}'),
+                      child: Text(
+                          '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}'),
                     ),
                   ],
                 ),
@@ -189,13 +195,16 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                 if (errorText != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(errorText!, style: const TextStyle(color: Colors.redAccent)),
+                    child: Text(errorText!,
+                        style: const TextStyle(color: Colors.redAccent)),
                   ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('取消')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('取消')),
             FilledButton(
               onPressed: () {
                 if (days.isEmpty) {
@@ -204,7 +213,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                 }
                 final sortedDays = days.toList()..sort();
                 Navigator.of(ctx).pop(<String, dynamic>{
-                  'id': existing?['id'] ?? DateTime.now().microsecondsSinceEpoch.toString(),
+                  'id': existing?['id'] ??
+                      DateTime.now().microsecondsSinceEpoch.toString(),
                   'hour': time.hour,
                   'minute': time.minute,
                   'weekdays': sortedDays,
@@ -245,7 +255,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     await _saveSchedules(list);
   }
 
-  Future<void> _toggleSchedule(Map<String, dynamic> schedule, bool enabled) async {
+  Future<void> _toggleSchedule(
+      Map<String, dynamic> schedule, bool enabled) async {
     final list = _schedules.map((e) => Map<String, dynamic>.from(e)).toList();
     for (final item in list) {
       if ('${item['id']}' == '${schedule['id']}') {
@@ -292,8 +303,12 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.of(ctx).pop('cancel'), child: const Text('暂不更新')),
-            TextButton(onPressed: () => Navigator.of(ctx).pop('manual'), child: const Text('前往下载页面')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop('cancel'),
+                child: const Text('暂不更新')),
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop('manual'),
+                child: const Text('前往下载页面')),
             if (hasDlc && !Platform.isIOS)
               FilledButton(
                 onPressed: () => Navigator.of(ctx).pop('auto'),
@@ -377,7 +392,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         final ah = (a['hour'] as num?)?.toInt() ?? 0;
         final bh = (b['hour'] as num?)?.toInt() ?? 0;
         if (ah != bh) return ah.compareTo(bh);
-        return ((a['minute'] as num?)?.toInt() ?? 0).compareTo((b['minute'] as num?)?.toInt() ?? 0);
+        return ((a['minute'] as num?)?.toInt() ?? 0)
+            .compareTo((b['minute'] as num?)?.toInt() ?? 0);
       });
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -386,7 +402,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const InfoNote('运行小助手时会自动启用前台服务保持后台运行；通知栏可查看状态并点击「停止」。定时到点会自动启动应用并运行（需保持精确闹钟权限与「显示在其他应用上层」权限）。\n\n小米/Redmi 等机型还需允许自启动、将省电策略设为「无限制」，否则锁屏或切后台后系统可能冻结应用，导致定时延迟或无法自动运行。'),
+            const InfoNote(
+                '运行小助手时会自动启用前台服务保持后台运行；通知栏可查看状态并点击「停止」。定时到点会自动启动应用并运行（需保持精确闹钟权限与「显示在其他应用上层」权限）。\n\n小米/Redmi 等机型还需允许自启动、将省电策略设为「无限制」，否则锁屏或切后台后系统可能冻结应用，导致定时延迟或无法自动运行。'),
             ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
@@ -394,7 +411,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                 _exactGranted ? Icons.alarm_on : Icons.alarm_off,
                 color: _exactGranted ? Colors.green : Colors.orange,
               ),
-              title: Text(_exactGranted ? '精确闹钟权限已开启' : '精确闹钟权限未开启', style: const TextStyle(fontSize: 14)),
+              title: Text(_exactGranted ? '精确闹钟权限已开启' : '精确闹钟权限未开启',
+                  style: const TextStyle(fontSize: 14)),
               subtitle: Text(
                 _exactGranted ? '定时任务将由系统精确触发' : '未授权时定时可能延迟，请开启「闹钟和提醒」权限',
                 style: const TextStyle(fontSize: 12),
@@ -413,10 +431,13 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: Icon(
-                _notifGranted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+                _notifGranted
+                    ? Icons.notifications_active_outlined
+                    : Icons.notifications_off_outlined,
                 color: _notifGranted ? Colors.green : Colors.orange,
               ),
-              title: Text(_notifGranted ? '通知权限已开启' : '通知权限未开启', style: const TextStyle(fontSize: 14)),
+              title: Text(_notifGranted ? '通知权限已开启' : '通知权限未开启',
+                  style: const TextStyle(fontSize: 14)),
               subtitle: Text(
                 _notifGranted ? '运行时常驻通知可用' : '未开启时无法在通知栏查看运行状态与停止按钮',
                 style: const TextStyle(fontSize: 12),
@@ -435,15 +456,21 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: Icon(
-                _ignoringBatteryOptimizations ? Icons.battery_full : Icons.battery_alert_outlined,
-                color: _ignoringBatteryOptimizations ? Colors.green : Colors.orange,
+                _ignoringBatteryOptimizations
+                    ? Icons.battery_full
+                    : Icons.battery_alert_outlined,
+                color: _ignoringBatteryOptimizations
+                    ? Colors.green
+                    : Colors.orange,
               ),
               title: Text(
                 _ignoringBatteryOptimizations ? '已忽略电池优化' : '未忽略电池优化',
                 style: const TextStyle(fontSize: 14),
               ),
               subtitle: Text(
-                _ignoringBatteryOptimizations ? '系统不会因省电策略限制后台定时运行' : '锁屏/切后台后可能被系统冻结，导致定时不触发',
+                _ignoringBatteryOptimizations
+                    ? '系统不会因省电策略限制后台定时运行'
+                    : '锁屏/切后台后可能被系统冻结，导致定时不触发',
                 style: const TextStyle(fontSize: 12),
               ),
               trailing: _ignoringBatteryOptimizations
@@ -460,7 +487,9 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: Icon(
-                _overlayGranted ? Icons.picture_in_picture_alt : Icons.picture_in_picture_alt_outlined,
+                _overlayGranted
+                    ? Icons.picture_in_picture_alt
+                    : Icons.picture_in_picture_alt_outlined,
                 color: _overlayGranted ? Colors.green : Colors.orange,
               ),
               title: Text(
@@ -486,7 +515,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
             ListTile(
               dense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-              leading: Icon(Icons.settings_applications_outlined, color: Theme.of(context).colorScheme.primary),
+              leading: Icon(Icons.settings_applications_outlined,
+                  color: Theme.of(context).colorScheme.primary),
               title: const Text('后台运行权限设置', style: TextStyle(fontSize: 14)),
               subtitle: const Text(
                 '小米/Redmi 等机型请在应用信息中开启自启动、将省电策略设为无限制，并在权限管理→其他权限中允许后台弹出界面',
@@ -545,7 +575,11 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     );
   }
 
-  Widget _linkTile({required IconData icon, required String title, required String url, String? subtitle}) {
+  Widget _linkTile(
+      {required IconData icon,
+      required String title,
+      required String url,
+      String? subtitle}) {
     return ListTile(
       leading: Icon(icon),
       title: Text(title),
@@ -558,28 +592,13 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final links = _links;
-    final version = '${widget.meta['version'] ?? ''}';
-    final verTime = '${widget.meta['ver_time'] ?? ''}';
     return ListView(
       padding: const EdgeInsets.only(top: 6, bottom: 24),
       children: [
-        Card(
-          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('DNF蚊子腿小助手（移动端）', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                const SizedBox(height: 4),
-                Text('版本 v$version  $verTime', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-              ],
-            ),
-          ),
-        ),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
-          child: Text('外观', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('外观',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
         ValueListenableBuilder<ThemeMode>(
           valueListenable: AppSettings.themeMode,
@@ -594,7 +613,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
-          child: Text('公告与社区', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('公告与社区',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
         ListTile(
           leading: const Icon(Icons.campaign_outlined),
@@ -615,7 +635,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
-          child: Text('帮助与教程', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('帮助与教程',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
         _linkTile(
           icon: Icons.menu_book_outlined,
@@ -635,7 +656,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
-          child: Text('配置与数据', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('配置与数据',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
         ListTile(
           leading: const Icon(Icons.backup_outlined),
@@ -643,22 +665,26 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
           subtitle: const Text('查看保存配置前自动生成的备份，支持立即备份与恢复任意备份'),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => ConfigBackupsPage(runtime: widget.runtime)),
+            MaterialPageRoute<void>(
+                builder: (_) => ConfigBackupsPage(runtime: widget.runtime)),
           ),
         ),
         const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
-          child: Text('后台运行与定时', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('后台运行与定时',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
         if (Platform.isIOS)
-          const InfoNote('iOS 受系统后台限制，暂不支持后台常驻与定时自动运行，请保持 App 在前台运行（息屏或切后台后任务可能被系统暂停）。')
+          const InfoNote(
+              'iOS 受系统后台限制，暂不支持后台常驻与定时自动运行，请保持 App 在前台运行（息屏或切后台后任务可能被系统暂停）。')
         else
           _buildScheduleCard(),
         const Divider(),
         const Padding(
           padding: EdgeInsets.fromLTRB(14, 6, 14, 4),
-          child: Text('更新', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('更新',
+              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
         ListTile(
           leading: const Icon(Icons.system_update_outlined),
@@ -669,7 +695,10 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                 : '已购自动更新DLC时可直接在 App 内下载并安装新版本；未购买时引导前往下载页面',
           ),
           trailing: _checkingUpdate
-              ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.chevron_right),
           onTap: _checkingUpdate || _updating ? null : _checkUpdate,
         ),
@@ -682,7 +711,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
             padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
             child: Text(
               _updateStatus,
-              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
         ],
@@ -723,7 +753,8 @@ class _NoticeDialogState extends State<_NoticeDialog> {
   Future<void> _load() async {
     try {
       final res = asJsonMap(await widget.runtime.call('notice.list'));
-      final notices = ((res['notices'] as List?) ?? const []).map(asJsonMap).toList();
+      final notices =
+          ((res['notices'] as List?) ?? const []).map(asJsonMap).toList();
       if (!mounted) return;
       setState(() {
         _allNotices = notices;
@@ -746,7 +777,9 @@ class _NoticeDialogState extends State<_NoticeDialog> {
         _filtered = List<JsonMap>.from(_allNotices);
       } else {
         _filtered = _allNotices
-            .where((n) => '${n['title'] ?? ''}'.contains(keyword) || '${n['message'] ?? ''}'.contains(keyword))
+            .where((n) =>
+                '${n['title'] ?? ''}'.contains(keyword) ||
+                '${n['message'] ?? ''}'.contains(keyword))
             .toList();
       }
       _selectedIndex = 0;
@@ -758,13 +791,18 @@ class _NoticeDialogState extends State<_NoticeDialog> {
     final screenHeight = MediaQuery.sizeOf(context).height;
     Widget body;
     if (_loading) {
-      body = const SizedBox(height: 180, child: Center(child: CircularProgressIndicator()));
+      body = const SizedBox(
+          height: 180, child: Center(child: CircularProgressIndicator()));
     } else if (_error.isNotEmpty) {
-      body = SizedBox(height: 180, child: Center(child: Text('加载公告失败: $_error')));
+      body =
+          SizedBox(height: 180, child: Center(child: Text('加载公告失败: $_error')));
     } else {
       final hasNotices = _filtered.isNotEmpty;
-      final current = hasNotices ? _filtered[_selectedIndex.clamp(0, _filtered.length - 1)] : null;
-      var message = current == null ? '没有找到包含指定关键词的公告' : '${current['message'] ?? ''}';
+      final current = hasNotices
+          ? _filtered[_selectedIndex.clamp(0, _filtered.length - 1)]
+          : null;
+      var message =
+          current == null ? '没有找到包含指定关键词的公告' : '${current['message'] ?? ''}';
       final openUrl = current == null ? '' : '${current['open_url'] ?? ''}';
       if (openUrl.isNotEmpty && !message.contains(openUrl)) {
         message = '$message\n$openUrl';
@@ -790,10 +828,12 @@ class _NoticeDialogState extends State<_NoticeDialog> {
                 for (var i = 0; i < _filtered.length; i++)
                   DropdownMenuItem(
                     value: '$i',
-                    child: Text('${_filtered[i]['title'] ?? ''}', overflow: TextOverflow.ellipsis),
+                    child: Text('${_filtered[i]['title'] ?? ''}',
+                        overflow: TextOverflow.ellipsis),
                   ),
               ],
-              onChanged: (v) => setState(() => _selectedIndex = int.tryParse(v ?? '0') ?? 0),
+              onChanged: (v) =>
+                  setState(() => _selectedIndex = int.tryParse(v ?? '0') ?? 0),
             ),
           Row(
             children: [
@@ -801,7 +841,9 @@ class _NoticeDialogState extends State<_NoticeDialog> {
                 onPressed: _filtered.isEmpty
                     ? null
                     : () => setState(() {
-                          _selectedIndex = (_selectedIndex - 1 + _filtered.length) % _filtered.length;
+                          _selectedIndex =
+                              (_selectedIndex - 1 + _filtered.length) %
+                                  _filtered.length;
                         }),
                 icon: const Icon(Icons.chevron_left),
               ),
@@ -818,7 +860,8 @@ class _NoticeDialogState extends State<_NoticeDialog> {
                 onPressed: _filtered.isEmpty
                     ? null
                     : () => setState(() {
-                          _selectedIndex = (_selectedIndex + 1) % _filtered.length;
+                          _selectedIndex =
+                              (_selectedIndex + 1) % _filtered.length;
                         }),
                 icon: const Icon(Icons.chevron_right),
               ),
@@ -828,7 +871,9 @@ class _NoticeDialogState extends State<_NoticeDialog> {
             Text(
               '${current['send_at'] ?? ''}',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+              style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           const SizedBox(height: 6),
           Expanded(
@@ -866,9 +911,13 @@ class _NoticeDialogState extends State<_NoticeDialog> {
               Row(
                 children: [
                   const Expanded(
-                    child: Text('历史公告', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+                    child: Text('历史公告',
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold, fontSize: 17)),
                   ),
-                  IconButton(onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close)),
+                  IconButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.close)),
                 ],
               ),
               const SizedBox(height: 4),

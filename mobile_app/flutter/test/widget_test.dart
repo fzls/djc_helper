@@ -1,6 +1,8 @@
 import 'package:djc_helper_mobile/bridge/host_server.dart';
 import 'package:djc_helper_mobile/bridge/python_runtime.dart';
+import 'package:djc_helper_mobile/ui/center_toast.dart';
 import 'package:djc_helper_mobile/ui/config_page.dart';
+import 'package:djc_helper_mobile/ui/save_run_bottom_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -29,7 +31,8 @@ class _FakePythonRuntime extends PythonRuntime {
   };
 
   @override
-  Future<dynamic> call(String method, [Map<String, dynamic> params = const {}]) async {
+  Future<dynamic> call(String method,
+      [Map<String, dynamic> params = const {}]) async {
     calls.add(method);
     switch (method) {
       case 'config.get':
@@ -121,5 +124,112 @@ void main() {
     );
     expect(button.onPressed, isNull);
     expect(runtime.calls, isNot(contains('config.save')));
+  });
+
+  testWidgets('ConfigPage showBottomBar=false 时由外层底部条统一接管', (tester) async {
+    final runtime = _FakePythonRuntime();
+    final busy = ValueNotifier<bool>(false);
+    await tester.pumpWidget(
+      _wrap(
+        Column(
+          children: [
+            Expanded(
+              child: ConfigPage(
+                runtime: runtime,
+                showBottomBar: false,
+                busyNotifier: busy,
+              ),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: busy,
+              builder: (context, isBusy, _) => SaveRunBottomBar(
+                running: false,
+                busy: isBusy,
+                onSave: () {},
+                onSaveAndRun: () {},
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('保存配置'), findsOneWidget);
+    expect(find.text('保存并运行'), findsOneWidget);
+    // 保存配置按钮只出现一次（底部统一条）
+    expect(find.widgetWithText(OutlinedButton, '保存配置'), findsOneWidget);
+  });
+
+  testWidgets('SaveRunBottomBar 未运行显示保存/运行，运行中左键变停止运行', (tester) async {
+    var saved = 0;
+    var run = 0;
+    var stop = 0;
+
+    await tester.pumpWidget(
+      _wrap(
+        StatefulBuilder(
+          builder: (context, setState) => SaveRunBottomBar(
+            running: false,
+            onSave: () => saved++,
+            onSaveAndRun: () => run++,
+            onStop: () => stop++,
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('保存配置'));
+    await tester.tap(find.text('保存并运行'));
+    expect(saved, 1);
+    expect(run, 1);
+    expect(stop, 0);
+
+    await tester.pumpWidget(
+      _wrap(
+        SaveRunBottomBar(
+          running: true,
+          onSave: () => saved++,
+          onSaveAndRun: () => run++,
+          onStop: () => stop++,
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('停止运行'), findsOneWidget);
+    expect(find.text('运行中...'), findsOneWidget);
+    expect(find.text('保存并运行'), findsNothing);
+
+    await tester.tap(find.text('停止运行'));
+    expect(stop, 1);
+    final runBtn = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '运行中...'),
+    );
+    expect(runBtn.onPressed, isNull);
+  });
+
+  testWidgets('showCenterToast 在屏幕中间浮出并按时消失', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => ElevatedButton(
+            onPressed: () => showCenterToast(
+              context,
+              '配置已保存',
+              duration: const Duration(milliseconds: 1500),
+            ),
+            child: const Text('触发'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('触发'));
+    await tester.pump();
+    expect(find.text('配置已保存'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1600));
+    expect(find.text('配置已保存'), findsNothing);
   });
 }

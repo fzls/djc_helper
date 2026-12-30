@@ -67,6 +67,9 @@ class HostServer {
   final ValueNotifier<List<LogItem>> overviewCards =
       ValueNotifier<List<LogItem>>([]);
 
+  /// 每次清空界面日志时递增，通知日志列表恢复自动跟随并回到底部
+  final ValueNotifier<int> logClearTick = ValueNotifier<int>(0);
+
   /// 登录/授权时展示全屏 WebView，供用户扫码/输入/滑块验证；browser.open(visible=true) 打开，browser.close 隐藏
   final ValueNotifier<bool> webviewVisible = ValueNotifier<bool>(false);
 
@@ -285,7 +288,23 @@ class HostServer {
     }
   }
 
+  /// 清空界面日志缓冲与概览卡片汇总（重新运行时调用；落盘日志保留并写入分隔标记，方便排查）
+  void clearLogs() {
+    _logBuffer.clear();
+    logs.value = <LogItem>[];
+    overviewCards.value = <LogItem>[];
+    logClearTick.value++;
+    if (logFilePath.isNotEmpty) {
+      try {
+        File(logFilePath).writeAsStringSync(
+            '${DateTime.now().toIso8601String()} ===== 新一轮运行开始（上方界面日志已清空） =====\n',
+            mode: FileMode.append);
+      } catch (_) {}
+    }
+  }
+
   Future<void> dispose() async {
+    logClearTick.dispose();
     await _server?.close(force: true);
   }
 }

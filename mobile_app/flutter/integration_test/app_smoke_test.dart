@@ -1,7 +1,6 @@
 // 端到端冒烟测试：记录真实 App 启动流程（Android 模拟器 / iOS 模拟器上由 flutter test integration_test 运行）。
-// 不访问业务接口、不需要真实账号配置；仅验证 Python 运行时启动、页面渲染与「保存并运行」本地闭环。
+// 不访问业务接口、不需要真实账号配置；仅验证启动封面、配置加载、底部统一按钮条、「保存并运行」与重跑清日志闭环。
 import 'package:djc_helper_mobile/main.dart' as app;
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -23,55 +22,57 @@ Future<void> _pumpUntilFound(
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('启动 → Python 就绪 → 配置页/日志页 → 保存并运行（无账号预期结果）', (tester) async {
+  testWidgets('启动 → 封面/标题 → 底部统一按钮条 → 保存并运行 → 重跑清日志', (tester) async {
     app.main();
 
-    await _pumpUntilFound(
-      tester,
-      find.text('Python 就绪'),
-      timeout: const Duration(seconds: 120),
-      description: '等待 Python 运行时就绪',
-    );
+    // 启动封面（可能一闪而过，不做强制出现断言；但不出现 Python 字样）
+    expect(find.textContaining('Python'), findsNothing);
 
-    // 等待配置页完成加载（首次安装为清洗后的模板配置，0 个账号）
+    // 顶部标题无「（移动端）」后缀，且版本副行出现作者与颜文字；等待配置页完成加载
     await _pumpUntilFound(
       tester,
       find.text('共 0 个账号'),
-      timeout: const Duration(seconds: 60),
-      description: '等待配置页加载完成',
+      timeout: const Duration(seconds: 120),
+      description: '等待配置页加载完成（Python 就绪）',
     );
+    expect(find.text('DNF蚊子腿小助手'), findsOneWidget);
+    expect(find.text('DNF蚊子腿小助手（移动端）'), findsNothing);
+    expect(find.text('Python 就绪'), findsNothing);
+    expect(find.textContaining('by风之凌殇'), findsOneWidget);
+
+    // 首次配置 0 账号，底部统一操作条显示 [保存配置] [保存并运行]
     expect(find.text('账号'), findsOneWidget);
-    expect(find.text('公共配置'), findsOneWidget);
-    expect(find.text('付费相关'), findsOneWidget);
-    expect(find.text('其他功能'), findsOneWidget);
+    expect(find.text('保存配置'), findsOneWidget);
     expect(find.text('保存并运行'), findsOneWidget);
-    expect(find.text('扫码导入配置'), findsOneWidget);
-    expect(find.textContaining('暂无账号'), findsOneWidget);
 
-    // 切到「运行/日志」页：应看到运行按钮与日志列表（日志列表按需构建并自动跟随到底部，最早的就绪日志可能在屏幕外）
+    // 切到「运行/日志」页：底部仍是同一个 [保存配置] [保存并运行] 操作条
     await tester.tap(find.text('运行/日志'));
-    await _pumpUntilFound(tester, find.text('运行小助手'), description: '等待运行页');
-    expect(find.byType(ListView), findsWidgets);
+    await _pumpUntilFound(tester, find.text('运行日志'), description: '等待运行日志页');
+    expect(find.text('保存并运行'), findsOneWidget);
+    expect(find.text('运行小助手'), findsNothing);
 
-    // 回到配置页，点击「保存并运行」：保存配置后自动切到运行页并触发 runtime.start
-    await tester.tap(find.text('配置'));
-    await _pumpUntilFound(tester, find.text('保存并运行'), description: '回到配置页');
+    // 点击底部「保存并运行」：自动保存 + 中间 toast + 启动运行（0 账号返回预期提示）
     await tester.tap(find.text('保存并运行'));
-
-    // 无有效账号时应返回预期提示（验证 Dart→Python→Dart 全链路及自动跳转到运行/日志页）
     await _pumpUntilFound(
       tester,
       find.textContaining('没有有效账号'),
       timeout: const Duration(seconds: 60),
       description: '等待无账号预期提示',
     );
+    await _pumpUntilFound(tester, find.text('保存并运行'),
+        timeout: const Duration(seconds: 30), description: '等待运行结束');
+    expect(find.textContaining('开始运行小助手'), findsOneWidget);
 
-    // 运行结束后按钮恢复可用
+    // 再次运行：先清空上次日志再输出新日志（界面中只有 1 条「开始运行小助手」）
+    await tester.tap(find.text('保存并运行'));
     await _pumpUntilFound(
       tester,
-      find.text('运行小助手'),
+      find.text('保存并运行'),
       timeout: const Duration(seconds: 30),
-      description: '等待运行结束',
+      description: '等待第二次运行结束',
     );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('开始运行小助手'), findsOneWidget);
+    expect(find.textContaining('没有有效账号'), findsOneWidget);
   });
 }

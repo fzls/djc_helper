@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../util/app_settings.dart';
 import 'config_widgets.dart';
 
 class CommonConfigTab extends StatelessWidget {
   final JsonMap raw;
   final VoidCallback onChanged;
 
-  const CommonConfigTab({super.key, required this.raw, required this.onChanged});
+  const CommonConfigTab(
+      {super.key, required this.raw, required this.onChanged});
 
   static String _listToStr(dynamic value) {
     if (value is List) return value.map((e) => '$e').join(',');
@@ -57,7 +59,8 @@ class CommonConfigTab extends StatelessWidget {
                 label: '自动赠送卡片的目标QQ数组',
                 value: _listToStr(common['auto_send_card_target_qqs']),
                 helper: '这些QQ将接收来自其他QQ赠送的卡片，使用英文逗号分开，示例：123, 456, 789',
-                onChanged: (v) => common['auto_send_card_target_qqs'] = _strToList(v),
+                onChanged: (v) =>
+                    common['auto_send_card_target_qqs'] = _strToList(v),
               ),
               ConfigSwitchTile(
                 label: '集卡赠送次数耗尽后，是否尝试通过索取的方式来赠送卡片',
@@ -69,7 +72,8 @@ class CommonConfigTab extends StatelessWidget {
               ),
               ConfigSwitchTile(
                 label: '是否在活动最后一天消耗所有卡牌来抽奖（若还有卡）',
-                value: common['cost_all_cards_and_do_lottery_on_last_day'] == true,
+                value:
+                    common['cost_all_cards_and_do_lottery_on_last_day'] == true,
                 onChanged: (v) {
                   common['cost_all_cards_and_do_lottery_on_last_day'] = v;
                   onChanged();
@@ -91,9 +95,12 @@ class CommonConfigTab extends StatelessWidget {
               ),
               ConfigNumberRow(
                 label: '心悦战场固定队默认配置数目\n（修改后下次启动会尝试扩张到设定的数目）',
-                value: (common['xinyue_fixed_team_default_team_count'] as num?) ?? 5,
+                value:
+                    (common['xinyue_fixed_team_default_team_count'] as num?) ??
+                        5,
                 min: 1,
-                onChanged: (v) => common['xinyue_fixed_team_default_team_count'] = v.toInt(),
+                onChanged: (v) =>
+                    common['xinyue_fixed_team_default_team_count'] = v.toInt(),
               ),
               ..._buildFixedTeams(common),
             ],
@@ -137,9 +144,12 @@ class CommonConfigTab extends StatelessWidget {
               ConfigSwitchTile(
                 label: '全部账号运行完毕后再次领取编年史任务奖励',
                 subtitle: '当本地两个号设置为搭档时可以领取到对方的经验，无需再运行一次',
-                value: common['try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once'] == true,
+                value: common[
+                        'try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once'] ==
+                    true,
                 onChanged: (v) {
-                  common['try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once'] = v;
+                  common['try_take_dnf_helper_chronicle_task_awards_again_after_all_accounts_run_once'] =
+                      v;
                   onChanged();
                 },
               ),
@@ -147,11 +157,13 @@ class CommonConfigTab extends StatelessWidget {
                 label: '提前多少天提示付费过期',
                 value: (common['notify_pay_expired_in_days'] as num?) ?? 7,
                 min: 0,
-                onChanged: (v) => common['notify_pay_expired_in_days'] = v.toInt(),
+                onChanged: (v) =>
+                    common['notify_pay_expired_in_days'] = v.toInt(),
               ),
               ConfigSwitchTile(
                 label: '是否弹出支付宝红包活动图片',
-                subtitle: '开启且云端开关启用时，每周第一次运行会弹出一次支付宝红包活动提示；也可以随时在「付费相关」页查看红包二维码',
+                subtitle:
+                    '开启且云端开关启用时，每周第一次运行会弹出一次支付宝红包活动提示；也可以随时在「付费相关」页查看红包二维码',
                 value: common['enable_alipay_redpacket_v3'] != false,
                 onChanged: (v) {
                   common['enable_alipay_redpacket_v3'] = v;
@@ -187,7 +199,9 @@ class CommonConfigTab extends StatelessWidget {
               ConfigSwitchTile(
                 label: '禁用在检测到重复登录时清除全部账号登录状态',
                 subtitle: '默认关闭：检测到多个账号登录了同一个 QQ 时会清空全部登录缓存并中止运行；开启后仅提示并继续',
-                value: common['disable_clear_login_status_when_duplicate_login'] == true,
+                value:
+                    common['disable_clear_login_status_when_duplicate_login'] ==
+                        true,
                 onChanged: (v) {
                   common['disable_clear_login_status_when_duplicate_login'] = v;
                   onChanged();
@@ -198,7 +212,9 @@ class CommonConfigTab extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text('重试配置', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                  child: Text('重试配置',
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                 ),
               ),
               ..._buildRetry(common),
@@ -227,10 +243,12 @@ class CommonConfigTab extends StatelessWidget {
                 },
               ),
               ConfigNumberRow(
-                label: '并发池大小\n0=CPU核数; -1=1/2; -2=1/4; -3=普通模式按账号数、超快速按4×核数; 正整数=固定值',
+                label:
+                    '并发池大小\n0=CPU核数; -1=1/2; -2=1/4; -3=普通模式按账号数、超快速按4×核数; 正整数=固定值',
                 value: (common['multiprocessing_pool_size'] as num?) ?? -1,
                 min: -3,
-                onChanged: (v) => common['multiprocessing_pool_size'] = v.toInt(),
+                onChanged: (v) =>
+                    common['multiprocessing_pool_size'] = v.toInt(),
               ),
             ],
           ),
@@ -240,7 +258,9 @@ class CommonConfigTab extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(
             'PC 专属配置项（Chrome/无头登录、窗口大小、CMD/高DPI、单实例等）已在移动端隐藏，原值会继续保留在配置文件中。',
-            style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ),
       ],
@@ -248,21 +268,18 @@ class CommonConfigTab extends StatelessWidget {
   }
 
   Widget _buildLoginSection(BuildContext context, JsonMap common) {
-    final login = ensureMap(common, 'login');
+    // 本机一键登录开关只存 ui_settings.json（设备相关），不写入 config.toml，也不触发配置 dirty 状态
     return SectionCard(
       title: '登录',
-      child: Column(
-        children: [
-          ConfigSwitchTile(
-            label: '自动登录时尝试手机 QQ 一键登录',
-            subtitle: '关闭后自动登录直接使用账号密码；复用 PC 的「自动登录模式尝试点击头像登录」开关（默认开启）',
-            value: login['enable_auto_click_avatar_in_auto_login'] != false,
-            onChanged: (v) {
-              login['enable_auto_click_avatar_in_auto_login'] = v;
-              onChanged();
-            },
-          ),
-        ],
+      child: ValueListenableBuilder<bool>(
+        valueListenable: AppSettings.mobileOneKeyLogin,
+        builder: (context, enabled, _) => ConfigSwitchTile(
+          label: '手机 QQ 一键授权登录',
+          subtitle:
+              '仅影响【账密自动登录】账号：开启后先尝试拉起手机 QQ 一键授权，30 秒未完成再回退账密；选择【一键登录】的账号始终优先尝试一键授权。需本机安装手机 QQ，默认关闭',
+          value: enabled,
+          onChanged: (v) => AppSettings.setMobileOneKeyLogin(v),
+        ),
       ),
     );
   }

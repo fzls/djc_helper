@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import threading
 import time
 from urllib.parse import quote_plus
@@ -272,6 +273,8 @@ class QQLogin:
         self.account = ""
         self.password = ""
         self.browser: MobileBrowser | None = None
+        # 调试覆盖用：非 None 时优先于本机 ui_settings.json 的 mobile_one_key_login_enabled
+        self.one_key_override: bool | None = None
 
     def check_and_download_chrome_ahead(self):
         """兼容 main_def.py:248，手机端无需 Chrome。"""
@@ -303,11 +306,85 @@ class QQLogin:
             return f"<页面状态读取失败: {e}>"
 
     def _should_try_one_key(self) -> bool:
-        """复用 PC 的「自动登录模式尝试点击头像登录」开关（默认 True）控制是否尝试手机 QQ 一键登录。"""
-        if not self.TRY_ONE_KEY:
-            return False
-        login_cfg = getattr(self.cfg, "login", None)
-        return bool(getattr(login_cfg, "enable_auto_click_avatar_in_auto_login", True))
+        """读取本机 ui_settings.json 中独立的一键登录开关（mobile_one_key_login_enabled，默认 False），不复用 PC 开关。"""
+        if self.one_key_override is not None:
+            return self.one_key_override
+        data_dir = os.path.abspath(os.environ.get("DJC_MOBILE_DATA_DIR") or os.getcwd())
+        candidates = [
+            os.path.join(os.path.dirname(data_dir), "ui_settings.json"),
+            os.path.join(data_dir, "ui_settings.json"),
+        ]
+        for path in candidates:
+            try:
+                if os.path.isfile(path):
+                    with open(path, encoding="utf-8") as f:
+                        raw = json.load(f)
+                    if isinstance(raw, dict) and "mobile_one_key_login_enabled" in raw:
+                        return raw.get("mobile_one_key_login_enabled") is True
+            except Exception:  # noqa: BLE001
+                continue
+        return False
+
+    def _emit_login_context(
+        self, active: bool, login_mode: str = "", auto: bool = True, mode_desc: str = "", notify: bool = True
+    ) -> None:
+        try:
+            scene_map = {
+                "normal": "普通票据",
+                "qzone": "QQ空间票据",
+                "xinyue": "心悦票据",
+                "djc": "道聚城票据",
+                "club_vip": "club.vip票据",
+                "iwan": "爱玩票据",
+                "supercore": "超享玩票据",
+                "jinggai": "井盖杯票据",
+            }
+            scene = scene_map.get(login_mode, login_mode or "登录")
+            acc = self.name or (f"{self.account[:3]}***" if self.account else "当前账号")
+            payload = {"active": active, "notify": notify}
+            if active:
+                payload.update(
+                    {"account": acc, "scene": scene, "modeDesc": mode_desc or ("账密自动登录" if auto else "一键登录")}
+                )
+            call("ui.loginContext", payload, timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _try_mobile_one_key(self, browser: MobileBrowser, login_mode: str) -> LoginResult:
+        """拉起手机 QQ 一键授权并等待回跳拿到 skey；超时/账号不符返回空 LoginResult 供调用方回退。"""
+        lr = LoginResult()
+        one_key_status = "disabled"
+        for attempt in range(1, 4):
+            one_key_status = self._try_one_key(browser)
+            self._log(f"一键登录尝试第{attempt}次: {one_key_status}")
+            if one_key_status == "onekey_started" or one_key_status.startswith("error:"):
+                break
+            time.sleep(1.5)
+        if one_key_status != "onekey_started":
+            self._log(f"一键授权未能拉起手机 QQ（{one_key_status}）")
+            return lr
+
+        self._hint("请在手机 QQ 中确认授权登录（完成后自动回到本 App；若跳到浏览器请返回本应用，30 秒未完成将回退）")
+        self._emit_login_context(True, login_mode, auto=False, mode_desc="等待QQ授权", notify=False)
+        one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
+        while time.time() < one_key_deadline:
+            _raise_if_stopped()
+            ck = self._read_cookie_map(browser, url="https://qq.com/")
+            if ck.get("skey") and ck.get("uin"):
+                lr.uin = ck.get("uin", "")
+                lr.skey = ck["skey"]
+                break
+            time.sleep(1.0)
+        if lr.skey and self.account and self.account.isdigit() and self.account not in ("123456789",):
+            actual_qq = str(lr.uin)[1:].lstrip("0") if str(lr.uin).startswith("o") else str(lr.uin)
+            if actual_qq and actual_qq != self.account:
+                self._log(f"一键登录得到的QQ({actual_qq})与配置QQ({self.account})不一致，放弃本次一键结果")
+                return LoginResult()
+        if lr.skey:
+            self._log(f"一键授权成功拿到票据（uin 尾号 {lr.uin[-4:]}）")
+        else:
+            self._log("一键授权等待超时未拿到票据")
+        return lr
 
     def _try_one_key(self, browser: MobileBrowser) -> str:
         """通过 wtloginmqq 拉起手机 QQ 一键授权；QQ 回调 djcmobile:// 后由 Flutter 载入 https 回调页完成登录。"""
@@ -378,13 +455,11 @@ class QQLogin:
         if third_aid and third_aid != "0":
             p_url += f"&pt_3rd_aid={third_aid}"
 
+        # schemacallback 使用明文 scheme（与一步助手 astep:// 一致，避免过度编码后 QQ 不识别）
         wtlogin_url = (
-            "wtloginmqq://ptlogin/qlogin?p="
-            + quote(p_url, safe="")
-            + "&schemacallback="
-            + quote(ONE_KEY_CALLBACK_SCHEME, safe="")
+            "wtloginmqq://ptlogin/qlogin?p=" + quote(p_url, safe="") + "&schemacallback=" + ONE_KEY_CALLBACK_SCHEME
         )
-        self._log(f"一键登录拉起手机 QQ: p={p_url[:180]}")
+        self._log(f"一键登录拉起手机 QQ: {wtlogin_url}")
         try:
             browser.open_external_app(wtlogin_url)
         except Exception as e:  # noqa: BLE001
@@ -1064,52 +1139,60 @@ class QQLogin:
                 self._prime_milo_login_state(browser, LOGIN_URL_TABLE["supercore"][2], "超享玩")
             elif login_mode == self.login_mode_jinggai:
                 self._prime_milo_login_state(browser, LOGIN_URL_TABLE["jinggai"][2], "井盖杯")
+            auto_flow = auto
+            init_mode_desc = (
+                "自动登录（先试一键）"
+                if (auto and self._should_try_one_key())
+                else ("账密自动登录" if auto else "一键登录")
+            )
+            self._emit_login_context(True, login_mode, auto, mode_desc=init_mode_desc)
             browser.open(login_url, visible=True)
             time.sleep(2.0)
             self._log(f"{self.name} 登录页已打开: {self._page_info(browser)}")
+
+            def _fill_password_loop(prefix: str) -> None:
+                for attempt in range(1, 5):
+                    status = self._try_fill_credentials(browser)
+                    self._log(f"{prefix}第{attempt}次: {status} | {self._page_info(browser)}")
+                    if status.startswith("filled"):
+                        break
+                    time.sleep(2.0)
+
             if auto:
-                # 优先尝试手机 QQ 一键登录；页面尚未就绪/不可用或用户在公共配置关闭该开关时回退账密登录
-                one_key_status = "disabled"
-                if self._should_try_one_key():
-                    for attempt in range(1, 4):
-                        one_key_status = self._try_one_key(browser)
-                        self._log(f"一键登录尝试第{attempt}次: {one_key_status}")
-                        if one_key_status == "onekey_started" or one_key_status.startswith("error:"):
-                            break
-                        time.sleep(1.5)
+                # 账密自动登录：只有本机一键开关开启时才先尝试手机 QQ 一键授权
+                tried_one_key = self._should_try_one_key()
+                if tried_one_key:
+                    lr = self._try_mobile_one_key(browser, login_mode)
                 else:
-                    self._log("一键登录尝试: disabled")
-                if one_key_status == "onekey_started":
-                    self._hint("请在手机 QQ 中确认授权登录（完成后自动继续）；若跳转到浏览器请返回本应用")
-                    one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
-                    while time.time() < one_key_deadline:
-                        _raise_if_stopped()
-                        ck = self._read_cookie_map(browser, url="https://qq.com/")
-                        if ck.get("skey") and ck.get("uin"):
-                            lr.uin = ck.get("uin", "")
-                            lr.skey = ck["skey"]
-                            self._log(f"一键登录成功（uin 尾号 {lr.uin[-4:]}）")
-                            break
-                        time.sleep(1.0)
-                    if lr.skey and self.account and self.account.isdigit() and self.account != "123456789":
-                        actual_qq = str(lr.uin)[1:].lstrip("0") if str(lr.uin).startswith("o") else str(lr.uin)
-                        if actual_qq and actual_qq != self.account:
-                            self._log(
-                                f"一键登录得到的QQ({actual_qq})与配置QQ({self.account})不一致，放弃一键登录并回退账密"
-                            )
-                            lr = LoginResult()
-                    if not lr.skey:
-                        self._log("一键登录未完成，回退到账密登录")
-                        self._hint("")
+                    self._log("本机一键登录开关未开启，直接使用账密自动登录")
+                if not lr.skey:
+                    self._emit_login_context(True, login_mode, auto=True, mode_desc="账密自动登录", notify=False)
+                    self._hint("")
+                    if tried_one_key:
+                        self._log("一键登录未完成，回退到账号密码自动登录")
                         browser.open(login_url, visible=True)
                         time.sleep(2.0)
+                    _fill_password_loop("自动填表")
+            else:
+                # 手机端 qr_login（界面显示「一键登录」）：始终先尝试手机 QQ 一键授权，不受公共开关限制
+                lr = self._try_mobile_one_key(browser, login_mode)
                 if not lr.skey:
-                    for attempt in range(1, 5):
-                        status = self._try_fill_credentials(browser)
-                        self._log(f"自动填表第{attempt}次: {status} | {self._page_info(browser)}")
-                        if status.startswith("filled"):
-                            break
+                    self._hint("")
+                    if self.account and self.password:
+                        # 配置了账密：回退账密自动填表登录（允许轮询期间自动重提交）
+                        auto_flow = True
+                        self._log("一键授权未完成，按配置回退到账号密码自动登录")
+                        self._emit_login_context(True, login_mode, auto=True, mode_desc="账密兜底登录", notify=False)
+                        browser.open(login_url, visible=True)
                         time.sleep(2.0)
+                        _fill_password_loop("一键失败后账密填表")
+                    else:
+                        # 未配置密码：保留网页转人工手动登录
+                        self._log("一键授权未完成且未填写密码，请在下方网页手动完成登录")
+                        self._emit_login_context(True, login_mode, auto=False, mode_desc="手动网页登录", notify=False)
+                        browser.open(login_url, visible=True)
+                        time.sleep(2.0)
+                        self._hint("请手动完成登录（完成后自动切回）")
 
             deadline = time.time() + self.LOGIN_WAIT_SECONDS
             last_log = 0.0
@@ -1157,7 +1240,7 @@ class QQLogin:
                         kw in info for kw in ("登录验证", "短信验证码", "请输入验证码", "进行登录验证")
                     ):
                         hint = "需要短信/安全验证，请在下方页面输入验证码并确定"
-                    elif '"pwd":true' in info and '"u_in":true' in info and auto and lr.skey == "":
+                    elif '"pwd":true' in info and '"u_in":true' in info and auto_flow and lr.skey == "":
                         pass
                     if hint != last_hint:
                         last_hint = hint
@@ -1168,7 +1251,7 @@ class QQLogin:
                         # 需要用户操作时，延长重新提交的计时，避免与用户操作冲突
                         resubmit_at = max(resubmit_at, time.time() + 15)
                     elif (
-                        auto
+                        auto_flow
                         and resubmit_count < 3
                         and time.time() > resubmit_at
                         and '"pwd":true' in info
@@ -1208,8 +1291,12 @@ class QQLogin:
             self._collect_mode_cookies(browser, login_mode, lr)
             return lr
         finally:
+            self._emit_login_context(False)
             self._hint("")
-            browser.quit()
+            try:
+                browser.quit()
+            except Exception:  # noqa: BLE001
+                pass
             self.browser = None
 
     def login(self, account, password, login_mode: str, name="") -> LoginResult:
@@ -1220,8 +1307,20 @@ class QQLogin:
         return self._do_login(login_mode, auto=True)
 
     def qr_login(self, login_mode: str, name="", account="") -> LoginResult:
+        # 移动端 qr_login 在界面显示为「一键登录」：优先一键授权，有账密回退账密、无密码转手动网页
         self.name = name
-        self.account = ""
+        self.account = account or ""
         self.password = ""
-        self._log(f"{name} 移动端扫码/一键授权登录开始（{self.login_mode_to_description.get(login_mode, login_mode)}）")
+        try:
+            import config as config_mod
+
+            for acc_cfg in config_mod.config().account_configs:
+                if acc_cfg.name == name:
+                    if not self.account:
+                        self.account = str(acc_cfg.account_info.account or "")
+                    self.password = str(acc_cfg.account_info.password or "")
+                    break
+        except Exception:  # noqa: BLE001
+            pass
+        self._log(f"{name} 移动端一键登录开始（{self.login_mode_to_description.get(login_mode, login_mode)}）")
         return self._do_login(login_mode, auto=False)

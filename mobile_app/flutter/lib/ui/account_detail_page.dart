@@ -30,7 +30,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   JsonMap get _account => widget.account;
   List<dynamic> get _servers => (widget.meta['servers'] as List?) ?? const [];
-  List<dynamic> get _mobileGames => (widget.meta['mobileGames'] as List?) ?? const [];
+  List<dynamic> get _mobileGames =>
+      (widget.meta['mobileGames'] as List?) ?? const [];
 
   Future<List<dynamic>> _queryRoles(String serverId) async {
     final res = await widget.runtime.call('config.queryRoles', {
@@ -106,8 +107,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Widget _buildBasicSection(JsonMap ai, String effectiveLoginMode) {
     final modeItems = <DropdownMenuItem<String>>[
-      const DropdownMenuItem(value: 'qr_login', child: Text('扫码/点击头像登录')),
-      const DropdownMenuItem(value: 'auto_login', child: Text('账号密码自动登录')),
+      const DropdownMenuItem(value: 'qr_login', child: Text('一键登录')),
+      const DropdownMenuItem(value: 'auto_login', child: Text('账密自动登录')),
     ];
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -118,7 +119,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           children: [
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Text('账号信息', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              child: Text('账号信息',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
             ),
             ConfigSwitchTile(
               label: '启用该账号',
@@ -132,26 +134,30 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               onChanged: (v) => _account['name'] = v,
             ),
             ConfigDropdownField<String>(
-              label: '登录模式（可下拉切换）',
+              label: '登录方式',
               value: effectiveLoginMode,
               items: modeItems,
-              onChanged: (v) => setState(() => _account['login_mode'] = v ?? 'qr_login'),
+              onChanged: (v) =>
+                  setState(() => _account['login_mode'] = v ?? 'qr_login'),
             ),
             ConfigTextField(
               label: 'QQ账号',
               value: '${ai['account'] ?? ''}',
               digitsOnly: true,
-              helper: '账号密码模式下用于配置QQ信息，扫码模式下填写将尝试触发自动点击头像登录',
+              helper: effectiveLoginMode == 'auto_login'
+                  ? '用于账号密码自动登录；开启公共「手机 QQ 一键授权登录」开关时会先尝试一键授权'
+                  : '用于核对一键授权是否登录到同一 QQ，以及一键失败后的账密兜底',
               onChanged: (v) => ai['account'] = v,
             ),
-            if (effectiveLoginMode == 'auto_login')
-              ConfigTextField(
-                label: 'QQ密码',
-                value: '${ai['password'] ?? ''}',
-                obscure: true,
-                helper: '使用账号密码自动登录有风险，请理解后再使用（仅保存在本机）',
-                onChanged: (v) => ai['password'] = v,
-              ),
+            ConfigTextField(
+              label: 'QQ密码',
+              value: '${ai['password'] ?? ''}',
+              obscure: true,
+              helper: effectiveLoginMode == 'auto_login'
+                  ? '使用账号密码自动登录有风险，请理解后再使用（仅保存在本机）'
+                  : '可选：填写后若一键授权失败/超时自动回退账密登录；不填则一键失败后由你手动在网页完成',
+              onChanged: (v) => ai['password'] = v,
+            ),
             const InfoNote('uin / skey 由登录流程自动维护并缓存到本机，无需手动填写'),
           ],
         ),
@@ -208,7 +214,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           ConfigDropdownField<String>(
             label: '完成礼包达人任务的手游名称（不玩手游可直接选 无）',
             value: current,
-            items: games.map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+            items: games
+                .map((g) => DropdownMenuItem(value: g, child: Text(g)))
+                .toList(),
             onChanged: (v) => roleInfo['game_name'] = v ?? '无',
           ),
         ],
@@ -247,9 +255,11 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             label: '是否心悦自动匹配组队',
             subtitle: '在同时配置本地组队的情况下，若勾选本开关且满足条件，会优先在线匹配',
             value: _account['enable_auto_match_xinyue_team'] == true,
-            onChanged: (v) => setState(() => _account['enable_auto_match_xinyue_team'] = v),
+            onChanged: (v) =>
+                setState(() => _account['enable_auto_match_xinyue_team'] = v),
           ),
-          const InfoNote('需要满足这些条件：\n1. 在付费生效期间\n2. 当前QQ是特邀会员或者心悦会员\n3. 前两周心悦战场荣耀镖局完成运镖任务并领取奖励 6 次'),
+          const InfoNote(
+              '需要满足这些条件：\n1. 在付费生效期间\n2. 当前QQ是特邀会员或者心悦会员\n3. 前两周心悦战场荣耀镖局完成运镖任务并领取奖励 6 次'),
         ],
       ),
     );
@@ -267,7 +277,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
             child: Text(
               '${item['sFlowName'] ?? ''}',
-              style: TextStyle(fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
+              style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).colorScheme.primary),
             ),
           ),
         );
@@ -294,28 +306,37 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   Future<void> _parseHelperUrl() async {
     final info = ensureMap(_account, 'dnf_helper_info');
     try {
-      final res = await widget.runtime.call('config.parseDnfHelperUrl', {'url': _helperUrl}) as Map<String, dynamic>;
+      final res = await widget.runtime
+              .call('config.parseDnfHelperUrl', {'url': _helperUrl})
+          as Map<String, dynamic>;
       setState(() {
-        if ((res['userId'] as String?)?.isNotEmpty == true) info['userId'] = res['userId'];
-        if ((res['nickname'] as String?)?.isNotEmpty == true) info['nickName'] = res['nickname'];
-        if ((res['token'] as String?)?.isNotEmpty == true) info['token'] = res['token'];
-        if ((res['uniqueRoleId'] as String?)?.isNotEmpty == true) info['uniqueRoleId'] = res['uniqueRoleId'];
+        if ((res['userId'] as String?)?.isNotEmpty == true)
+          info['userId'] = res['userId'];
+        if ((res['nickname'] as String?)?.isNotEmpty == true)
+          info['nickName'] = res['nickname'];
+        if ((res['token'] as String?)?.isNotEmpty == true)
+          info['token'] = res['token'];
+        if ((res['uniqueRoleId'] as String?)?.isNotEmpty == true)
+          info['uniqueRoleId'] = res['uniqueRoleId'];
       });
       if (!mounted) return;
-      final found = ['userId', 'nickname', 'token', 'uniqueRoleId'].any((k) => (res[k] as String?)?.isNotEmpty == true);
+      final found = ['userId', 'nickname', 'token', 'uniqueRoleId']
+          .any((k) => (res[k] as String?)?.isNotEmpty == true);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(found ? '已解析并填充助手参数' : '未从链接中识别到助手参数，请检查链接')),
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('解析链接失败: $e')));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('解析链接失败: $e')));
     }
   }
 
   Widget _buildDnfHelperSection() {
     final info = ensureMap(_account, 'dnf_helper_info');
     final exchanges = ensureList(info, 'chronicle_exchange_items');
-    final tokenDoc = '${asJsonMap(widget.meta['externalLinks'])['tokenDoc'] ?? ''}';
+    final tokenDoc =
+        '${asJsonMap(widget.meta['externalLinks'])['tokenDoc'] ?? ''}';
     return SectionCard(
       title: 'dnf助手（每月的编年史）',
       child: Column(
@@ -330,7 +351,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             label: '不尝试获取编年史新鉴权参数',
             subtitle: '勾选后签到奖励 / 领取等级奖励 / 兑换奖励等功能将无法完成',
             value: info['disable_fetch_access_token'] == true,
-            onChanged: (v) => setState(() => info['disable_fetch_access_token'] = v),
+            onChanged: (v) =>
+                setState(() => info['disable_fetch_access_token'] = v),
           ),
           ConfigTextField(
             label: '助手生日活动链接',
@@ -392,7 +414,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             label: '是否自动匹配编年史搭档',
             subtitle: '优先级高于固定搭档；需要付费生效期间且上个月达到30级',
             value: info['enable_auto_match_dnf_chronicle'] == true,
-            onChanged: (v) => setState(() => info['enable_auto_match_dnf_chronicle'] = v),
+            onChanged: (v) =>
+                setState(() => info['enable_auto_match_dnf_chronicle'] = v),
           ),
           if (exchanges.isNotEmpty) ...[
             const Divider(),
@@ -432,7 +455,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             const InfoNote('---- 要兑换的道具，优先换前面的已配置兑换次数的奖励 ----'),
             ...items.map((raw) {
               final item = asJsonMap(raw);
-              final label = '${item['name'] ?? ''} - 星星*${item['need_star'] ?? ''}';
+              final label =
+                  '${item['name'] ?? ''} - 星星*${item['need_star'] ?? ''}';
               return ConfigNumberRow(
                 label: label,
                 value: (item['count'] as num?) ?? 0,
@@ -460,8 +484,10 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             servers: _servers,
             serverId: '${ark['lucky_dnf_server_id'] ?? ''}',
             roleId: '${ark['lucky_dnf_role_id'] ?? ''}',
-            onServerChanged: (v) => setState(() => ark['lucky_dnf_server_id'] = v),
-            onRoleIdChanged: (v) => setState(() => ark['lucky_dnf_role_id'] = v),
+            onServerChanged: (v) =>
+                setState(() => ark['lucky_dnf_server_id'] = v),
+            onRoleIdChanged: (v) =>
+                setState(() => ark['lucky_dnf_role_id'] = v),
             onQueryRoles: _queryRoles,
           ),
           ConfigSwitchTile(
@@ -494,7 +520,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             helper: '请填写论坛请求的完整cookie串',
             onChanged: (v) => _account['dnf_bbs_cookie'] = v,
             action: TextButton(
-              onPressed: () => openExternalUrl(context, '${links['dnfBbsCookieDoc'] ?? ''}'),
+              onPressed: () =>
+                  openExternalUrl(context, '${links['dnfBbsCookieDoc'] ?? ''}'),
               child: const Text('文档'),
             ),
           ),
@@ -505,7 +532,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             helper: '请填写论坛请求的完整cookie串',
             onChanged: (v) => _account['colg_cookie'] = v,
             action: TextButton(
-              onPressed: () => openExternalUrl(context, '${links['colgCookieDoc'] ?? ''}'),
+              onPressed: () =>
+                  openExternalUrl(context, '${links['colgCookieDoc'] ?? ''}'),
               child: const Text('文档'),
             ),
           ),
@@ -574,8 +602,10 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             servers: _servers,
             serverId: '${vm['guanhuai_dnf_server_id'] ?? ''}',
             roleId: '${vm['guanhuai_dnf_role_id'] ?? ''}',
-            onServerChanged: (v) => setState(() => vm['guanhuai_dnf_server_id'] = v),
-            onRoleIdChanged: (v) => setState(() => vm['guanhuai_dnf_role_id'] = v),
+            onServerChanged: (v) =>
+                setState(() => vm['guanhuai_dnf_server_id'] = v),
+            onRoleIdChanged: (v) =>
+                setState(() => vm['guanhuai_dnf_role_id'] = v),
             onQueryRoles: _queryRoles,
           ),
         ],
@@ -620,7 +650,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
     children.add(const Padding(
       padding: EdgeInsets.fromLTRB(8, 12, 8, 4),
-      child: Text('登录类型开关', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+      child: Text('登录类型开关',
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
     ));
 
     const loginSwitches = [
@@ -647,11 +678,13 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       contentPadding: const EdgeInsets.symmetric(horizontal: 6),
       title: Text(
         '【禁用 安全管家 登录】手机端不支持，将自动跳过',
-        style: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.outline),
+        style: TextStyle(
+            fontSize: 14, color: Theme.of(context).colorScheme.outline),
       ),
       subtitle: Text(
         'Wegame / 安全管家登录模式在手机端暂不支持',
-        style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+        style: TextStyle(
+            fontSize: 12, color: Theme.of(context).colorScheme.outline),
       ),
     ));
 
@@ -659,7 +692,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       children.add(
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
-          child: Text('${entry.key}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+          child: Text('${entry.key}',
+              style:
+                  const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
         ),
       );
       final switchList = entry.value is List ? entry.value as List : const [];
@@ -679,7 +714,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
     return SectionCard(
       title: '活动开关',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
 
@@ -695,12 +731,17 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             children: [
               const Text(
                 '危险操作',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.redAccent),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: Colors.redAccent),
               ),
               const SizedBox(height: 6),
               Text(
                 '仅在确认要移除该账号时操作；删除后需要返回列表点击保存才会写入配置文件。',
-                style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(

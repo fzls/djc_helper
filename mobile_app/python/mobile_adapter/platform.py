@@ -238,6 +238,17 @@ def patch_util_platform_funcs(util: Any) -> None:
     # 导致 BuyInfo.is_active() 及其它付费判定被当成“源码运行”而全部放行；这里显式关闭该豁免。
     util.run_from_src = lambda: False
 
+    def show_head_line(msg, msg_color="", max_line_content_width=80, min_line_printed_width=80):
+        """移动端不打印 PC 的 ┌─┐ 框线字符，改发分节标题给 Flutter 渲染标题条。"""
+        try:
+            title = strip_ansi(str(msg)).strip()
+            if title:
+                call("runtime.section", {"title": title}, timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
+
+    util.show_head_line = show_head_line
+
 
 def patch_usage_count(usage_count: Any) -> None:
     """恢复移动端统计上报：GA4 继续走 PC 的 increase_counter；LeanCloud 计数改用 REST API 实现，

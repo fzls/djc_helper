@@ -859,9 +859,8 @@ def _show_first_run_tips(cfg) -> None:
 def _show_mobile_tips(compat_cfg) -> None:
     """移动端版 show_tips：替换 PC 专属文案（工具下载 chrome/autojs、配置工具按钮位置等）。"""
     try:
-        from util import message_box, show_head_line
+        from util import message_box
 
-        show_head_line("一些小提示")
         for title, tip in _MOBILE_TIPS.items():
             msg = str(tip).rstrip("\n").replace("\n", "\n\n") + "\n"
             message_box(msg, f"一些小提示_{title}", show_once=True, follow_flag_file=False)
@@ -870,17 +869,15 @@ def _show_mobile_tips(compat_cfg) -> None:
 
 
 def _show_extra_infos_mobile(compat_cfg) -> None:
-    """对齐 PC show_extra_infos：活动信息、未来常规活动预估与移动端版小提示。"""
-    import main_def
+    """对齐 PC show_extra_infos：活动信息、未来常规活动预估（原生卡片）与移动端版小提示。"""
+    try:
+        from main_def import get_user_buy_info
 
-    try:
-        main_def.show_activity_info(compat_cfg)
+        b = get_user_buy_info(compat_cfg.get_qq_accounts(), show_dlc_info=False)
+        _show_activity_overview_card_mobile(compat_cfg, b, "运行后活动概览", "after")
+        _show_expected_card_mobile("运行后常规活动预估", "after")
     except Exception as e:  # noqa: BLE001
-        _bridge_log("WARN", f"展示活动信息失败: {e}")
-    try:
-        main_def.show_following_regular_activity_expected_info()
-    except Exception as e:  # noqa: BLE001
-        _bridge_log("WARN", f"展示未来常规活动预估信息失败: {e}")
+        _bridge_log("WARN", f"展示运行后活动概览失败: {e}")
     _show_mobile_tips(compat_cfg)
 
 
@@ -1051,10 +1048,110 @@ def _show_startup_prompts_async(cfg) -> None:
     threading.Thread(target=_worker, daemon=True, name="djc-startup-prompts").start()
 
 
+def _emit_overview_card(kind: str, title: str, group: str, data: dict) -> None:
+    call("runtime.card", {"kind": kind, "title": title, "group": group, "data": data}, timeout=10)
+
+
+def _cell_to_ansi_text(v) -> str:
+    """兼容 padLeftRight 的三元 tuple 单元格 (文本, 前景色, 行色)，输出带前景色的 ANSI 文本。"""
+    if isinstance(v, (list, tuple)) and len(v) >= 2:
+        return f"{v[1]}{v[0]}"
+    return str(v)
+
+
+def _show_sas_card_mobile(cfg, buy_info, title: str, group: str) -> None:
+    from mobile_adapter.platform import strip_ansi
+
+    from main_def import SAS_COLUMN_SPECS, collect_sas_rows, has_any_account_in_normal_run
+
+    if not has_any_account_in_normal_run(cfg):
+        return
+    rows = collect_sas_rows(cfg, buy_info)
+    cols_out = [
+        {"key": spec[0], "label": spec[4] or spec[1], "group": spec[3], "width": spec[2]} for spec in SAS_COLUMN_SPECS
+    ]
+    out_rows = []
+    for r in rows:
+        cells = []
+        for idx_c in range(len(SAS_COLUMN_SPECS)):
+            v = r[idx_c] if idx_c < len(r) else ""
+            s = _cell_to_ansi_text(v)
+            plain = strip_ansi(s).strip()
+            is_warn = ("过期" in plain) or ("失败" in plain) or ("未配置" in plain)
+            cells.append({"v": s, "warn": is_warn})
+        out_rows.append(cells)
+    _emit_overview_card("account_overview", title, group, {"cols": cols_out, "rows": out_rows})
+
+
+def _show_activity_overview_card_mobile(cfg, buy_info, title: str, group: str) -> None:
+    """保留 PC 运行前活动概览的登录态预检副作用，再以原生卡片展示免费/付费活动与未付费提示。"""
+    import djc_helper
+
+    djc = djc_helper.DjcHelper(cfg.get_any_enabled_account(), cfg.common)
+    djc.fetch_pskey()
+    djc.check_skey_expired()
+    djc.get_bind_role_list()
+
+    free_items = djc.collect_activity_summary_items(djc.free_activities())
+    paid_items = djc.collect_activity_summary_items(djc.payed_activities())
+    notice = ""
+    if not buy_info.is_active():
+        if getattr(buy_info, "total_buy_month", 0) != 0:
+            notice = f"账号{buy_info.qq}的付费内容已到期，到期时间点为{buy_info.expire_at}。"
+        else:
+            notice = f"账号{buy_info.qq}未购买付费内容。"
+        notice += "\n未购买或已过期的短期付费活动将被跳过，2021-02-06 之前的长期免费活动不受影响。可在下方查看具体受影响的短期付费活动。"
+    _emit_overview_card("activity_overview", title, group, {"free": free_items, "paid": paid_items, "notice": notice})
+
+
+def _show_expected_card_mobile(title: str, group: str) -> None:
+    from main_def import collect_following_regular_activity_expected
+
+    items = collect_following_regular_activity_expected()
+    _emit_overview_card("expected_activities", title, group, {"items": items})
+
+
+def _show_buy_card_mobile(buy_info, title: str, group: str) -> None:
+    active = bool(buy_info.is_active())
+    monthly_txt = "按月付费未激活"
+    if getattr(buy_info, "total_buy_month", 0) != 0:
+        if active:
+            rt = buy_info.remaining_time()
+            monthly_txt = f"剩余 {rt.days}天{rt.seconds // 3600}小时"
+        else:
+            monthly_txt = "按月付费已过期"
+
+    def _rec_to_dict(item):
+        if isinstance(item, str):
+            return {"placeholder": item}
+        return {
+            "buyAt": str(getattr(item, "buy_at", "")),
+            "reason": str(getattr(item, "reason", "")),
+            "month": getattr(item, "buy_month", 0),
+        }
+
+    has_records = bool(getattr(buy_info, "buy_records", None))
+    records_default = [_rec_to_dict(x) for x in buy_info.get_display_records()] if has_records else []
+    records_all = [_rec_to_dict(x) for x in buy_info.buy_records] if has_records else []
+    data = {
+        "active": active,
+        "expireAt": str(getattr(buy_info, "expire_at", "")),
+        "totalMonths": getattr(buy_info, "total_buy_month", 0),
+        "remainText": monthly_txt,
+        "qq": str(getattr(buy_info, "qq", "")),
+        "gameQqs": [str(x) for x in (getattr(buy_info, "game_qqs", None) or [])],
+        "hasRecords": has_records,
+        "recordsDefault": records_default,
+        "recordsAll": records_all,
+        "notes": str(buy_info.notes_description()).strip(),
+    }
+    _emit_overview_card("buy_info", title, group, data)
+
+
 def _show_pay_info_mobile(compat_cfg, buy_info) -> None:
     """对齐 PC show_pay_info：重新查询付费信息、展示详情并在到期/即将到期时用移动端弹窗提示。"""
     from first_run import is_daily_first_run, is_weekly_first_run
-    from main_def import get_user_buy_info, show_buy_info
+    from main_def import get_user_buy_info
     from util import message_box
 
     latest_buy = buy_info
@@ -1063,7 +1160,7 @@ def _show_pay_info_mobile(compat_cfg, buy_info) -> None:
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"运行结束查询付费信息失败: {e}")
     try:
-        show_buy_info(latest_buy, compat_cfg, need_show_message_box=False)
+        _show_buy_card_mobile(latest_buy, "运行后付费信息", "after")
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"展示付费信息失败: {e}")
     try:
@@ -1229,7 +1326,7 @@ def _run_post_steps(compat_cfg, buy_info) -> None:
             _bridge_log("WARN", f"展示推荐奖励提示失败: {e}")
 
         try:
-            main_def.sas(compat_cfg, "运行完毕展示账号概览", buy_info)
+            _show_sas_card_mobile(compat_cfg, buy_info, "运行完毕账号概览", "after")
         except Exception as e:  # noqa: BLE001
             _bridge_log("WARN", f"运行完毕展示账号概览失败: {e}")
 
@@ -1397,11 +1494,11 @@ def _run_accounts(params: dict | None = None) -> dict:
             "accounts": results,
         }
     try:
-        main_def.show_buy_info(buy_info, compat_cfg, need_show_message_box=False)
+        _show_buy_card_mobile(buy_info, "付费信息（运行前）", "before")
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"展示付费信息失败: {e}")
     try:
-        main_def.sas(compat_cfg, "启动时展示账号概览", buy_info)
+        _show_sas_card_mobile(compat_cfg, buy_info, "启动时账号概览", "before")
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"启动时展示账号概览失败: {e}")
     try:
@@ -1409,7 +1506,8 @@ def _run_accounts(params: dict | None = None) -> dict:
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"尝试加入心悦固定队或在线匹配失败: {e}")
     try:
-        main_def.show_activities_summary(compat_cfg, buy_info)
+        _show_activity_overview_card_mobile(compat_cfg, buy_info, "活动概览（免费与短期付费）", "before")
+        _show_expected_card_mobile("未来一年常规活动预估", "before")
     except Exception as e:  # noqa: BLE001
         _bridge_log("WARN", f"展示活动概览失败: {e}")
 
@@ -2269,6 +2367,164 @@ def cmd_debug_webview_state(params: dict) -> dict:
         return {"ok": False, "error": repr(e)}
 
 
+def cmd_debug_overview_preview(params: dict) -> dict:
+    """调试用：推送一组概览卡片与分节标题到日志流（mock 或 live 数据），用于不跑活动预览手机概览排版。"""
+    import datetime
+    import types
+
+    import util
+
+    util.show_head_line("测试分节标题：手机概览排版预览")
+
+    def make_rec(at, reason, month):
+        return types.SimpleNamespace(buy_at=at, reason=reason, buy_month=month)
+
+    mode = str(params.get("mode") or "mock")
+    group = str(params.get("group") or "before")
+    if mode == "live":
+        import config as config_mod
+        from main_def import get_user_buy_info
+
+        config_mod.load_config(reset_before_load=True)
+        cfg = config_mod.config()
+        buy = get_user_buy_info(cfg.get_qq_accounts(), show_dlc_info=False)
+        _show_buy_card_mobile(buy, "实时付费信息预览", group)
+        _show_sas_card_mobile(cfg, buy, "实时账号概览预览", group)
+        _show_activity_overview_card_mobile(cfg, buy, "实时活动概览预览", group)
+        _show_expected_card_mobile("实时常规活动预估预览", group)
+        return {"ok": True, "mode": mode}
+
+    # mock 数据：覆盖异常红字、折叠购买记录、过期活动、长活动名、未付费提示等场景
+    fake_records = [make_rec(f"2023-{(i % 12) + 1:02d}-15 12:00:00", "购买", i + 1) for i in range(12)]
+    fake_buy = types.SimpleNamespace(
+        qq="1054073896",
+        expire_at="2109-06-01 06:35:44",
+        total_buy_month=128,
+        game_qqs=["3036079506", "1470237902", "1276170371"],
+        buy_records=fake_records,
+        is_active=lambda: True,
+        remaining_time=lambda: datetime.timedelta(days=400, hours=5),
+        get_display_records=lambda: [
+            fake_records[0],
+            fake_records[1],
+            ".......... ........ 由于篇幅原因，中间省略若干月",
+            fake_records[-3],
+            fake_records[-2],
+            fake_records[-1],
+        ],
+        notes_description=lambda: "\n通过配置工具直接购买或者使用卡密购买，无需私聊告知，等待10到20分钟左右后即可到账。\n\n如果是付款码付款的，请私聊联系确认。",
+    )
+    _show_buy_card_mobile(fake_buy, "付费信息（预览样例）", group)
+
+    import main_def
+
+    orig_collect = main_def.collect_sas_rows
+    orig_has = main_def.has_any_account_in_normal_run
+    try:
+        main_def.has_any_account_in_normal_run = lambda c: True
+        main_def.collect_sas_rows = lambda c, b: [
+            [
+                1,
+                "风之凌殇",
+                18109,
+                "游戏家PRO",
+                14,
+                2638,
+                "小号七号",
+                "本周已领",
+                2,
+                "匹配成功",
+                ("LV18(84/90)", "\x1b[1;32m", ""),
+                86,
+                "小号七号",
+                17,
+                "匹配成功",
+                1673,
+            ],
+            [
+                3,
+                "小号七号",
+                28248,
+                "获取失败",
+                0,
+                0,
+                "",
+                "无队伍",
+                0,
+                "无资格",
+                ("token已过期", "\x1b[1;36m", ""),
+                0,
+                "",
+                1,
+                "未开启",
+                0,
+            ],
+        ]
+        cfg_mock = types.SimpleNamespace(account_configs=[])
+        _show_sas_card_mobile(cfg_mock, fake_buy, "账号概览（预览样例）", group)
+    finally:
+        main_def.collect_sas_rows = orig_collect
+        main_def.has_any_account_in_normal_run = orig_has
+
+    act_data = {
+        "free": [
+            {
+                "idx": 1,
+                "name": "道聚城",
+                "end_time_str": "2028-01-01",
+                "remaining_days": 366,
+                "url": "https://daoju.qq.com/mall/",
+                "expired": False,
+                "line_color": "bold_green",
+            },
+            {
+                "idx": 2,
+                "name": "DNF地下城与勇士心悦特权专区超长名称测试换行显示效果",
+                "end_time_str": "2028-01-01",
+                "remaining_days": 366,
+                "url": "https://act.xinyue.qq.com/act/a20231103dnf/index.html",
+                "expired": False,
+                "line_color": "bold_green",
+            },
+        ],
+        "paid": [
+            {
+                "idx": 1,
+                "name": "DNF井盖杯决斗场",
+                "end_time_str": "2026-12-27",
+                "remaining_days": -3,
+                "url": "https://dnf.qq.com/cp/a20261126covers/",
+                "expired": True,
+                "line_color": "bold_black",
+            },
+            {
+                "idx": 2,
+                "name": "登仙录预热",
+                "end_time_str": "2027-01-05",
+                "remaining_days": 5,
+                "url": "https://dnf.qq.com/cp/a20261218dxl/index.html",
+                "expired": False,
+                "line_color": "bold_green",
+            },
+        ],
+        "notice": "",
+    }
+    _emit_overview_card("activity_overview", "活动概览（预览样例）", group, act_data)
+    _emit_overview_card(
+        "expected_activities",
+        "未来一年常规活动预估（预览样例）",
+        group,
+        {
+            "items": [
+                {"idx": 1, "name": "春节", "start_time": "2027-01-14", "days": 14},
+                {"idx": 2, "name": "五一", "start_time": "2027-04-26", "days": 116},
+                {"idx": 3, "name": "周年庆", "start_time": "2027-06-12", "days": 163},
+            ]
+        },
+    )
+    return {"ok": True, "mode": mode}
+
+
 def cmd_debug_install_apk(params: dict) -> dict:
     """调试用：对指定 APK 路径走一次 FileProvider 拉起系统安装器（验证自动更新安装链路）。"""
     filepath = str(params.get("filepath") or "").strip()
@@ -2314,6 +2570,7 @@ def register_handlers() -> None:
     bridge.register("debug.webviewState", cmd_debug_webview_state)
     bridge.register("debug.hint", cmd_debug_hint)
     bridge.register("debug.installApk", cmd_debug_install_apk)
+    bridge.register("debug.overviewPreview", cmd_debug_overview_preview)
 
 
 def run_forever() -> None:

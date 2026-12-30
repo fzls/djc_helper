@@ -14,6 +14,7 @@
 
 - 新增或恢复活动时，从 `DjcHelper.get_activity_funcs_to_run` 核对 `free_activities` 或 `payed_activities` 的注册。超快速模式由 `main_def.run` 传递方法名，`run_act` 按名调用。
 - 有开关时，对照活动方法读取的字段、`config.py` 的 `FunctionSwitchesConfig` 默认值和 `config_ui.py` 的 `FunctionSwitchesConfigUi` 分组；活动开关分组表在 `activity_switches.py`，由 PC 配置工具与移动端共用，不要只改其中一端。
+- **概览单处数据来源（PC 与移动端共用）**：账号概览列规格 `main_def.SAS_COLUMN_SPECS`（含 PC 列名列宽、手机分组 `group`、手机补全标签 `mobile_label`）与 `collect_sas_rows`；活动概览 `DjcHelper.collect_activity_summary_items`；常规活动预估 `main_def.collect_following_regular_activity_expected`；付费购买记录折叠规则 `BuyInfo.get_display_records` 与说明 `notes_description`。改字段/列顺序只改这些规格或 collect 函数——PC `sas`/`show_activities_summary`/`show_following_regular_activity_expected_info`/`BuyInfo.description` 仍用原 `tableify` 打印（已与旧版逐字比对一致）。移动端 `_run_accounts`/`_run_post_steps`/`_show_extra_infos_mobile`/`_show_pay_info_mobile` 不要改回直接调用上述文本打印函数，统一用 `runtime.py` 的 `_show_*_card_mobile` 经 `runtime.card` 发结构化 JSON（datetime 必须转 `str`）给 Flutter 原生渲染；`util.show_head_line` 在 `platform.patch_util_platform_funcs` 已 patch 为 `runtime.section` 事件（bootstrap 第 3 步先于业务 import，所有 `from util import show_head_line` 自动绑定手机版）。
 - 概览按注册名查 `urls.py` 的 `act_name_to_url` 和 `not_ams_activities`。未命中时间信息时，AMS/IDE 活动可通过同名方法加 `_op` 查询。延期先确认实际时间来源。
 - 下线前逐个确认已过期，再核对 `expired_activities`、界面过期分组和链接。查长期下线的实现时再看 `djc_helper_tomb.py`、`urls_tomb.py`。
 - 移动端复用 `free_activities`/`payed_activities` 与 `run_act`，活动方法本身通常无需区分平台；但 PC 端 `main.py` 里新增的**全局启动/收尾步骤**不会自动出现在移动端，必须同步核对 `mobile_adapter/runtime.py` 的 `_ensure_login`、`_run_accounts`、`_run_post_steps` 与 `_show_startup_prompts_async`。
@@ -31,7 +32,7 @@
 ### 结构与边界
 
 - `mobile_app/python/mobile_adapter/`：`bootstrap.py` 控制 stub/目录/patch/注入顺序；`platform.py` 替换平台函数、脱敏与日志桥接；`runtime.py` 负责运行编排及配置/付费/公告/更新/调试命令；`qq_login.py` 是独立顶层登录实现（契约与 PC `LoginResult`/`QQLogin` 一致）；`browser.py` 封装全屏 WebView；`stubs.py`、`db_lock.py`、`bridge.py` 处理桌面依赖 stub、DB/文件原子写与 Python↔Flutter 本地 HTTP JSON-RPC（两侧请求必须带 `X-DJC-Token`，令牌由 Flutter 每次启动随机生成并经 `DJC_BRIDGE_TOKEN` 传入，不匹配返回 403）。
-- `mobile_app/flutter/lib/`：`main.dart`（亮/暗主题、全屏 WebView、验证提示、日志页）；`bridge/host_server.dart`（Dart 宿主 RPC、日志缓冲与 ANSI 原样转发）、`bridge/python_runtime.dart`、`bridge/auto_update.dart`、`bridge/native_bridge.dart`；`ui/*` 对应 PC 配置工具各 Tab；`util/ansi_text.dart`（ANSI→TextSpan 与 light/dark 两套调色板）、`util/app_settings.dart`（本机偏好）。
+- `mobile_app/flutter/lib/`：`main.dart`（亮/暗主题、全屏 WebView、验证提示、日志页）；`bridge/host_server.dart`（Dart 宿主 RPC、日志缓冲与 ANSI 原样转发）、`bridge/python_runtime.dart`、`bridge/auto_update.dart`、`bridge/native_bridge.dart`；`ui/*` 对应 PC 配置工具各 Tab；`util/ansi_text.dart`（ANSI→TextSpan 与 light/dark 两套调色板）、`util/app_settings.dart`（本机偏好，`mobile_one_key_login_enabled` 与主题等合并写回 `ui_settings.json`）、`ui/overview_cards.dart`（`SectionHeaderBar` 分节标题条与 `OverviewCard` 四类概览卡片，日志流混排 `LogItem` 与工具行「概览(N)」汇总弹窗复用同一组件；告警字段 `warn` 强制 `colorScheme.error` 忽略内嵌 ANSI 颜色）。
 - 共享给移动端的 PC 侧模块：`activity_switches.py`、`config_defaults.py`、`config_qr.py`，以及 `config_ui.py` 对 `activity_switches` 的 import。新增共享字段/默认值要同时核对 PC 与移动端展示。
 
 ### 运行与流程约定（须与 PC 打包版保持一致）

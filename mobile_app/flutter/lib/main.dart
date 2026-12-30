@@ -9,6 +9,7 @@ import 'bridge/host_server.dart';
 import 'bridge/native_bridge.dart';
 import 'bridge/python_runtime.dart';
 import 'ui/config_page.dart';
+import 'ui/overview_cards.dart';
 import 'util/ansi_text.dart';
 import 'util/app_settings.dart';
 import 'webview/login_webview.dart';
@@ -663,6 +664,79 @@ class _MainTabsState extends State<_MainTabs> {
     }
   }
 
+  Future<void> _showOverviewSummary(
+      BuildContext context, List<LogItem> allCards) async {
+    List<LogItem> byGroup(String g) =>
+        allCards.where((e) => e.cardGroup == g).toList();
+    final before = byGroup('before');
+    final after = byGroup('after');
+    final others = allCards
+        .where((e) => e.cardGroup != 'before' && e.cardGroup != 'after')
+        .toList();
+
+    Widget groupSection(String label, List<LogItem> list) {
+      if (list.isEmpty) return const SizedBox.shrink();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 12, 2, 8),
+            child: Text('$label（${list.length}）',
+                style:
+                    const TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
+          ),
+          for (final c in list)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: OverviewCard(item: c),
+            ),
+        ],
+      );
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(ctx).size.height * 0.85,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text('概览汇总',
+                          style: TextStyle(
+                              fontSize: 16, fontWeight: FontWeight.bold)),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  children: [
+                    groupSection('运行前', before),
+                    groupSection('运行后', after),
+                    groupSection('其他', others),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildLogPage(HostServer host, PythonRuntime runtime) {
     return Column(
       children: [
@@ -690,20 +764,39 @@ class _MainTabsState extends State<_MainTabs> {
                       label: const Text('停止'),
                     ),
                   ],
-                  const SizedBox(width: 4),
-                  Tooltip(
-                    message: _showFullLogPrefix ? '点击切换为简洁正文' : '点击显示完整时间/位置前缀',
-                    child: TextButton(
-                      style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                      ),
-                      onPressed: () => setState(
-                          () => _showFullLogPrefix = !_showFullLogPrefix),
-                      child: Text(
-                        _showFullLogPrefix ? '前缀:开' : '前缀:关',
-                        style: const TextStyle(fontSize: 12),
-                      ),
+                  IconButton(
+                    tooltip: _showFullLogPrefix
+                        ? '当前为完整前缀，点击切换简洁正文'
+                        : '当前为简洁正文，点击显示时间/位置前缀',
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints(minWidth: 34, minHeight: 34),
+                    iconSize: 20,
+                    icon: Icon(
+                      Icons.format_list_bulleted,
+                      color: _showFullLogPrefix
+                          ? Theme.of(context).colorScheme.primary
+                          : Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
+                    onPressed: () => setState(
+                        () => _showFullLogPrefix = !_showFullLogPrefix),
+                  ),
+                  ValueListenableBuilder<List<LogItem>>(
+                    valueListenable: host.overviewCards,
+                    builder: (context, cards, _) {
+                      return TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                        ),
+                        onPressed: cards.isEmpty
+                            ? null
+                            : () => _showOverviewSummary(context, cards),
+                        child: Text(
+                          '概览${cards.isEmpty ? '' : '(${cards.length})'}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -935,12 +1028,25 @@ class _LogListViewState extends State<_LogListView> {
     );
   }
 
-  Widget _logList(List<String> lines, AnsiTheme ansiTheme) {
+  Widget _logList(List<LogItem> items, AnsiTheme ansiTheme) {
     return ListView.builder(
       controller: _scrollController,
-      itemCount: lines.length,
+      itemCount: items.length,
       itemBuilder: (context, i) {
-        final line = lines[i];
+        final item = items[i];
+        if (item.type == 'section') {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+            child: SectionHeaderBar(title: item.cardTitle),
+          );
+        }
+        if (item.type == 'card') {
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: OverviewCard(item: item),
+          );
+        }
+        final line = item.text;
         if (widget.showFullPrefix) {
           return Material(
             type: MaterialType.transparency,
@@ -990,13 +1096,13 @@ class _LogListViewState extends State<_LogListView> {
       color: ansiTheme.background,
       child: Stack(
         children: [
-          ValueListenableBuilder<List<String>>(
+          ValueListenableBuilder<List<LogItem>>(
             valueListenable: widget.host.logs,
-            builder: (context, lines, _) {
+            builder: (context, items, _) {
               _scheduleScrollToBottom();
               return NotificationListener<ScrollNotification>(
                 onNotification: _onScrollNotification,
-                child: _logList(lines, ansiTheme),
+                child: _logList(items, ansiTheme),
               );
             },
           ),

@@ -8,6 +8,43 @@ import 'package:flutter/foundation.dart';
 import 'native_bridge.dart';
 import '../util/ansi_text.dart';
 
+/// 日志流中的一项：普通文本行、分节标题条或结构化概览卡片。
+class LogItem {
+  final String type; // 'line' | 'section' | 'card'
+  final String text; // line 时为日志文本；section/card 时作为占位摘要（落盘用）
+  final String cardKind;
+  final String cardTitle;
+  final String cardGroup; // 'before' | 'after' | ''
+  final Map<String, dynamic>? cardData;
+
+  const LogItem.line(this.text)
+      : type = 'line',
+        cardKind = '',
+        cardTitle = '',
+        cardGroup = '',
+        cardData = null;
+
+  LogItem.section(String title)
+      : type = 'section',
+        text = title,
+        cardKind = '',
+        cardTitle = title,
+        cardGroup = '',
+        cardData = null;
+
+  LogItem.card({
+    required String kind,
+    required String title,
+    required String group,
+    required Map<String, dynamic> data,
+  })  : type = 'card',
+        text = '[概览卡片] $title',
+        cardKind = kind,
+        cardTitle = title,
+        cardGroup = group,
+        cardData = data;
+}
+
 /// Python 侧通过本地 HTTP JSON-RPC 调用 Flutter 宿主能力。
 class HostServer {
   HttpServer? _server;
@@ -24,7 +61,11 @@ class HostServer {
   }
 
   final Completer<int> readyCompleter = Completer<int>();
-  final ValueNotifier<List<String>> logs = ValueNotifier<List<String>>([]);
+  final ValueNotifier<List<LogItem>> logs = ValueNotifier<List<LogItem>>([]);
+
+  /// 当前日志缓冲中累积的概览卡片（供工具行「概览(N)」汇总窗口复用同一组件展示）
+  final ValueNotifier<List<LogItem>> overviewCards =
+      ValueNotifier<List<LogItem>>([]);
 
   /// 登录/授权时展示全屏 WebView，供用户扫码/输入/滑块验证；browser.open(visible=true) 打开，browser.close 隐藏
   final ValueNotifier<bool> webviewVisible = ValueNotifier<bool>(false);
@@ -44,7 +85,7 @@ class HostServer {
   /// 新登录上下文开始时递增，驱动一次约 3.5 秒自动消失的浮动提示
   final ValueNotifier<int> loginToastTick = ValueNotifier<int>(0);
   String loginToastMessage = '';
-  final List<String> _logBuffer = [];
+  final List<LogItem> _logBuffer = [];
   String logFilePath = '';
 
   /// 由 WebView 页面注册的实现
@@ -65,21 +106,25 @@ class HostServer {
     _server!.listen(_handleRequest);
   }
 
-  void addLog(String level, String text, {bool raw = false}) {
-    final line = raw ? text : '[$level] $text';
-    _logBuffer.add(line);
+  void _appendItem(LogItem item, String fileText) {
+    _logBuffer.add(item);
     if (_logBuffer.length > 1000) {
       _logBuffer.removeRange(0, _logBuffer.length - 1000);
     }
-    logs.value = List<String>.from(_logBuffer);
+    logs.value = List<LogItem>.from(_logBuffer);
     if (logFilePath.isNotEmpty) {
       // 调试用：同步追加到文件，方便 adb 直接读取运行日志；落盘文件保留纯文本，去掉 ANSI 颜色码
       try {
         File(logFilePath).writeAsStringSync(
-            '${DateTime.now().toIso8601String()} ${stripAnsi(line)}\n',
+            '${DateTime.now().toIso8601String()} ${stripAnsi(fileText)}\n',
             mode: FileMode.append);
       } catch (_) {}
     }
+  }
+
+  void addLog(String level, String text, {bool raw = false}) {
+    final line = raw ? text : '[$level] $text';
+    _appendItem(LogItem.line(line), line);
   }
 
   Future<void> _handleRequest(HttpRequest req) async {
@@ -151,6 +196,26 @@ class HostServer {
             loginToastTick.value++;
           }
         }
+        return true;
+      case 'runtime.section':
+        final title = (p['title'] as String? ?? '').trim();
+        if (title.isNotEmpty) {
+          _appendItem(LogItem.section(title), '=== $title ===');
+        }
+        return true;
+      case 'runtime.card':
+        final dataRaw = p['data'];
+        final data = dataRaw is Map
+            ? Map<String, dynamic>.from(dataRaw)
+            : <String, dynamic>{};
+        final item = LogItem.card(
+          kind: p['kind'] as String? ?? '',
+          title: p['title'] as String? ?? '概览',
+          group: p['group'] as String? ?? '',
+          data: data,
+        );
+        _appendItem(item, item.text);
+        overviewCards.value = <LogItem>[...overviewCards.value, item];
         return true;
       case 'browser.open':
         if (p['visible'] == true) webviewVisible.value = true;

@@ -319,11 +319,11 @@ class QQLogin:
                 if os.path.isfile(path):
                     with open(path, encoding="utf-8") as f:
                         raw = json.load(f)
-                    if isinstance(raw, dict) and "mobile_one_key_login_enabled" in raw:
-                        return raw.get("mobile_one_key_login_enabled") is True
+                    if isinstance(raw, dict):
+                        return raw.get("mobile_one_key_login_enabled", True) is not False
             except Exception:  # noqa: BLE001
                 continue
-        return False
+        return True
 
     def _emit_login_context(
         self, active: bool, login_mode: str = "", auto: bool = True, mode_desc: str = "", notify: bool = True

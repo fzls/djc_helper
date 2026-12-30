@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../bridge/native_bridge.dart';
 import '../util/app_settings.dart';
 import 'config_widgets.dart';
 
@@ -271,16 +272,103 @@ class CommonConfigTab extends StatelessWidget {
     // 本机一键登录开关只存 ui_settings.json（设备相关），不写入 config.toml，也不触发配置 dirty 状态
     return SectionCard(
       title: '登录',
-      child: ValueListenableBuilder<bool>(
-        valueListenable: AppSettings.mobileOneKeyLogin,
-        builder: (context, enabled, _) => ConfigSwitchTile(
-          label: '手机 QQ 一键授权登录',
-          subtitle:
-              '仅影响【账密自动登录】账号：开启后先尝试拉起手机 QQ 一键授权，30 秒未完成再回退账密；选择【一键登录】的账号始终优先尝试一键授权。需本机安装手机 QQ，默认关闭',
-          value: enabled,
-          onChanged: (v) => AppSettings.setMobileOneKeyLogin(v),
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: AppSettings.mobileOneKeyLogin,
+            builder: (context, enabled, _) => ConfigSwitchTile(
+              label: '手机 QQ 一键授权登录',
+              subtitle:
+                  '默认开启。仅影响【账密自动登录】账号：开启后先尝试手机 QQ 一键授权，约 30 秒未完成再回退账密；【一键登录】账号始终优先尝试一键授权。首次使用若跳浏览器未回跳，请点下方「回跳权限设置引导」做一次授权',
+              value: enabled,
+              onChanged: (v) async {
+                await AppSettings.setMobileOneKeyLogin(v);
+                if (v) {
+                  final needGuide = await AppSettings.consumeOneKeyGuideOnce();
+                  if (needGuide && context.mounted) {
+                    await _showOneKeyGuideDialog(context);
+                  }
+                }
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _showOneKeyGuideDialog(context),
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('回跳权限设置引导'),
+              ),
+            ),
+          ),
+        ],
       ),
+    );
+  }
+
+  Future<void> _showOneKeyGuideDialog(BuildContext context) async {
+    final sdk = await NativeBridge.getAndroidSdkInt();
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('一键登录回跳设置指引'),
+          content: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  '一键授权完成后，手机 QQ 会跳转到 https://ssl.ptlogin2.qq.com/jump。需要让系统把这个地址交回本 App，而不是交给浏览器。',
+                  style: TextStyle(fontSize: 13, height: 1.4),
+                ),
+                const SizedBox(height: 10),
+                if (sdk >= 31) ...[
+                  const Text(
+                    '【Android 12 及以上（当前设备适用）】\n点击下方「打开回跳设置页」直达系统设置，按下面 3 步勾选（只需设置一次）：\n1. 选择「在此应用内」\n2. 点「添加链接」→ 勾选 ssl.ptlogin2.qq.com\n3. 点「添加」\n\n（只放行这一个登录回调域名，其它网页仍然照常交给浏览器打开）',
+                    style: TextStyle(fontSize: 13, height: 1.45),
+                  ),
+                ] else ...[
+                  const Text(
+                    '【Android 11 及以下（当前设备适用）】\n系统不支持单独放行域名，请在授权回跳时留意：若系统弹出「使用以下应用打开」选择框，请选择「DNF蚊子腿小助手」并点击「始终」，以后该回跳链接就会自动回到本 App。',
+                    style: TextStyle(fontSize: 13, height: 1.45),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                const Text(
+                  '【小米 / 澎湃 OS 唤醒确认】\n首次拉起时若弹出「小助手 想要打开 QQ」或「QQ 想要打开 小助手」的系统确认框，请点击「始终允许」，之后运行便不再弹出。',
+                  style: TextStyle(fontSize: 13, height: 1.45),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '若未完成上述设置或授权超时，程序约 30 秒后会自动回退到账号密码登录，不会卡住活动流程。',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('我知道了'),
+            ),
+            if (sdk >= 31)
+              FilledButton(
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  NativeBridge.openDefaultLinksSettings();
+                },
+                child: const Text('打开回跳设置页'),
+              ),
+          ],
+        );
+      },
     );
   }
 

@@ -99,6 +99,8 @@ class MainActivity : FlutterActivity() {
                 }
                 "openBackgroundSettings" -> result.success(openBackgroundSettings())
                 "canInstallPackages" -> result.success(canInstallPackages())
+                "getAndroidSdkInt" -> result.success(Build.VERSION.SDK_INT)
+                "openDefaultLinksSettings" -> result.success(openDefaultLinksSettings())
                 else -> result.notImplemented()
             }
         }
@@ -265,6 +267,28 @@ class MainActivity : FlutterActivity() {
     private fun canInstallPackages(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
         return packageManager.canRequestPackageInstalls()
+    }
+
+    private fun openDefaultLinksSettings(): Boolean {
+        return try {
+            val intent = Intent(
+                Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(fallback)
+                true
+            } catch (_: Exception) {
+                false
+            }
+        }
     }
 
     private fun installApk(filepath: String): Boolean {

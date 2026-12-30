@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 class NativeBridge {
   static const MethodChannel channel = MethodChannel('com.djchelper/native');
 
-  static void setMethodCallHandler(Future<dynamic> Function(MethodCall call)? handler) {
+  static void setMethodCallHandler(
+      Future<dynamic> Function(MethodCall call)? handler) {
     channel.setMethodCallHandler(handler);
   }
 
@@ -70,6 +71,14 @@ class NativeBridge {
     return (await _invoke<bool>('canInstallPackages')) ?? true;
   }
 
+  static Future<int> getAndroidSdkInt() async {
+    return (await _invoke<int>('getAndroidSdkInt')) ?? 31;
+  }
+
+  static Future<bool> openDefaultLinksSettings() async {
+    return (await _invoke<bool>('openDefaultLinksSettings')) ?? false;
+  }
+
   static Future<bool> installApk(String filepath) async {
     return (await _invoke<bool>('installApk', {'filepath': filepath})) ?? false;
   }
@@ -85,7 +94,8 @@ class NativeBridge {
     return <Map<String, dynamic>>[];
   }
 
-  static Future<bool> saveSchedules(List<Map<String, dynamic>> schedules) async {
+  static Future<bool> saveSchedules(
+      List<Map<String, dynamic>> schedules) async {
     final json = jsonEncode(schedules);
     return (await _invoke<bool>('saveSchedules', {'json': json})) ?? true;
   }

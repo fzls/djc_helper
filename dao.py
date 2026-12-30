@@ -1021,11 +1021,41 @@ class BuyInfo(ConfigInterface):
         else:
             return timedelta()
 
-    def description(self) -> str:
+    def get_display_records(self) -> list:
+        """购买记录默认展示项（与 description 共用规则：<=5 或标记文件时全展示，否则前 2 后 3 加中间省略字符串）。"""
         from util import exists_flag_file
 
         show_all_records_flag_file = "展示全部购买记录"
+        if len(self.buy_records) <= 5 or exists_flag_file(show_all_records_flag_file):
+            return list(self.buy_records)
 
+        front_count = 2
+        back_count = 3
+        display_items = list(self.buy_records[:front_count])
+
+        mid_date_placeholder = "." * 10
+        mid_time_placeholder = "." * 8
+        mid_total_month = sum(record.buy_month for record in self.buy_records[front_count:-back_count])
+        display_items.append(
+            f"{mid_date_placeholder} {mid_time_placeholder} 由于篇幅原因，中间购买的 {mid_total_month} 个月将不显示，可创建名为 {show_all_records_flag_file} 的文件或目录 来强制显示全部记录"
+        )
+
+        display_items.extend(self.buy_records[-back_count:])
+        return display_items
+
+    @staticmethod
+    def notes_description() -> str:
+        """付费说明长文本（与 description 共用，手机端折叠展示）。"""
+        notes = "\n通过配置工具直接购买或者使用卡密购买，无需私聊告知，等待10到20分钟左右后即可到账。目前有缓存机制，可能不能及时查询到最新信息~"
+        notes += "\n"
+        notes += (
+            "\n如果是扫【DLC付款码.png】付款的，请私聊 【付款信息、购买内容、需要使用的所有QQ】给我的小号【1870465547】"
+        )
+        notes += "\n出于效率和QQ被冻结风险的综合考量，不会回复QQ私聊。一般每天会统一处理一到两次，届时看到你的私聊时肯定会处理"
+        notes += "\n如果私聊一天（24小时）后仍未看到对应充值记录，可以私聊我提醒下，看到肯定会处理的"
+        return notes
+
+    def description(self) -> str:
         buy_accounts = self.qq
 
         msg = f"主QQ {buy_accounts} 付费内容过期时间为{self.expire_at}，累计购买{self.total_buy_month}个月。"
@@ -1033,42 +1063,12 @@ class BuyInfo(ConfigInterface):
             msg += f"\n附属QQ {', '.join(self.game_qqs)}"
 
         if len(self.buy_records) != 0:
-            record_description_list: list[str] = []
-            if len(self.buy_records) <= 5 or exists_flag_file(show_all_records_flag_file):
-                # 较少的记录，或者强制开启时，展示全部记录
-                record_description_list = [record.description() for record in self.buy_records]
-            else:
-                # 记录过多时，略过中间部分
-                front_count = 2
-                back_count = 3
-
-                # 开始的照常显示
-                for record in self.buy_records[:front_count]:
-                    record_description_list.append(record.description())
-
-                # 中间的藏起来
-                mid_date_placeholder = "." * 10
-                mid_time_placeholder = "." * 8
-                mid_total_month = sum(record.buy_month for record in self.buy_records[front_count:-back_count])
-                record_description_list.append(
-                    f"{mid_date_placeholder} {mid_time_placeholder} 由于篇幅原因，中间购买的 {mid_total_month} 个月将不显示，可创建名为 {show_all_records_flag_file} 的文件或目录 来强制显示全部记录"
-                )
-
-                # 末尾的也照常显示
-                for record in self.buy_records[-back_count:]:
-                    record_description_list.append(record.description())
-
-            # 拼接记录
+            record_description_list = [
+                item if isinstance(item, str) else item.description() for item in self.get_display_records()
+            ]
             msg += "\n购买详情如下：\n" + "\n".join("\t" + desc for desc in record_description_list)
 
-        msg += "\n"
-        msg += "\n通过配置工具直接购买或者使用卡密购买，无需私聊告知，等待10到20分钟左右后即可到账。目前有缓存机制，可能不能及时查询到最新信息~"
-        msg += "\n"
-        msg += (
-            "\n如果是扫【DLC付款码.png】付款的，请私聊 【付款信息、购买内容、需要使用的所有QQ】给我的小号【1870465547】"
-        )
-        msg += "\n出于效率和QQ被冻结风险的综合考量，不会回复QQ私聊。一般每天会统一处理一到两次，届时看到你的私聊时肯定会处理"
-        msg += "\n如果私聊一天（24小时）后仍未看到对应充值记录，可以私聊我提醒下，看到肯定会处理的"
+        msg += "\n" + self.notes_description()
 
         return msg
 

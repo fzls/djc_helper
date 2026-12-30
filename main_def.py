@@ -822,6 +822,18 @@ def show_activity_info(cfg: Config):
     show_activities_summary(cfg, user_buy_info)
 
 
+def collect_following_regular_activity_expected() -> list[dict]:
+    """未来一年常规活动预估行数据（PC 表格打印与移动端卡片共用，无弹窗副作用）。"""
+    now = get_now()
+    result = []
+    for idx, name_and_time in enumerate(get_act_name_and_next_expect_time_list()):
+        act_name, act_time = name_and_time
+        act_time_str = format_time(act_time, "%Y-%m-%d")
+        expected_days = (act_time - now).days
+        result.append({"idx": idx + 1, "name": act_name, "start_time": act_time_str, "days": expected_days})
+    return result
+
+
 def show_following_regular_activity_expected_info():
     logger.info("")
     _show_head_line("未来一年常规活动周期的预估信息")
@@ -836,29 +848,19 @@ def show_following_regular_activity_expected_info():
     )
     lines.append(color("bold_green") + tableify(heads, colSizes))
 
-    now = get_now()
-
-    next_year_act_list = get_act_name_and_next_expect_time_list()
-    for idx, name_and_time in enumerate(next_year_act_list):
-        act_name, act_time = name_and_time
-
-        act_time_str = format_time(act_time, "%Y-%m-%d")
-
-        expected_days = (act_time - now).days
-        f"{expected_days}天后"
-
+    for item in collect_following_regular_activity_expected():
         lines.append(
             color("bold_yellow")
             + tableify(
-                [idx + 1, act_name, act_time_str, expected_days],
+                [item["idx"], item["name"], item["start_time"], item["days"]],
                 colSizes,
                 need_truncate=False,
             )
         )
 
-        if use_by_myself() and idx == 0 and expected_days <= 7:
+        if use_by_myself() and item["idx"] == 1 and item["days"] <= 7:
             async_message_box(
-                f"常规活动周期 {act_name} 预计在 {expected_days} 天后( {act_time_str} )开始，可以瞅瞅看有没有新的蚊子腿可以添加了",
+                f"常规活动周期 {item['name']} 预计在 {item['days']} 天后( {item['start_time']} )开始，可以瞅瞅看有没有新的蚊子腿可以添加了",
                 "（仅自己可见）看看常规活动周期",
             )
 
@@ -873,15 +875,30 @@ def show_following_regular_activity_expected_info():
 
 account_status_line_color = color("fg_bold_green")
 
+# 账号概览列规格单处来源：(key, PC列名, PC列宽, 手机分组, 手机标签补全)
+# PC tableify 使用第 2、3 项（保证 PC 表头/排版不变）；移动端使用第 4、5 项分组显示（mobile_label 为空则用 PC 列名）
+SAS_COLUMN_SPECS = [
+    ("idx", "序号", 4, "header", "序号"),
+    ("name", "账号名", 12, "header", "账号名"),
+    ("balance", "聚豆余额", 8, "心悦与聚豆", "聚豆余额"),
+    ("xytype", "心悦类型", 10, "header", "心悦类型"),
+    ("score", "成就点", 6, "心悦与聚豆", "成就点"),
+    ("ysb", "勇士币", 6, "心悦与聚豆", "勇士币"),
+    ("teammate", "运镖队友", 12, "心悦组队", "运镖队友"),
+    ("team_award", "运镖组队奖励", 20, "心悦组队", "运镖组队奖励"),
+    ("last_two_week", "前两周心悦", 10, "心悦组队", "前两周心悦领奖"),
+    ("auto_team", "自动组队", 8, "心悦组队", "心悦自动组队"),
+    ("chronicle", "编年史", 14, "编年史", "编年史"),
+    ("chronicle_points", "年史碎片", 8, "编年史", "年史碎片"),
+    ("partner", "搭档", 20, "编年史", "编年史搭档"),
+    ("last_month", "上月", 4, "编年史", "上月编年史等级"),
+    ("chronicle_auto_match", "自动匹配", 8, "编年史", "编年史自动匹配"),
+    ("forum_token", "论坛代币券", 10, "论坛", "论坛代币券"),
+]
 
-@try_except()
-# show_accounts_status 展示个人概览
-def sas(cfg: Config, ctx: str, user_buy_info: BuyInfo):
-    if not has_any_account_in_normal_run(cfg):
-        return
-    _show_head_line(ctx)
 
-    # 获取数据
+def collect_sas_rows(cfg: Config, user_buy_info: BuyInfo) -> list:
+    """账号概览行数据拉取（与 PC sas 共用，内部保留登录态检查/角色查询等副作用）。"""
     rows = []
     if cfg.common.enable_multiprocessing:
         logger.warning(f"已开启多进程模式({get_pool_size()})，将开始并行拉取数据，请稍后")
@@ -903,26 +920,21 @@ def sas(cfg: Config, ctx: str, user_buy_info: BuyInfo):
                 continue
 
             rows.append(get_account_status(idx, account_config, cfg.common, user_buy_info))
+    return rows
+
+
+@try_except()
+# show_accounts_status 展示个人概览
+def sas(cfg: Config, ctx: str, user_buy_info: BuyInfo):
+    if not has_any_account_in_normal_run(cfg):
+        return
+    _show_head_line(ctx)
+
+    rows = collect_sas_rows(cfg, user_buy_info)
 
     # 打印结果
-    heads, colSizes = zip(
-        ("序号", 4),
-        ("账号名", 12),
-        ("聚豆余额", 8),
-        ("心悦类型", 10),
-        ("成就点", 6),
-        ("勇士币", 6),
-        ("运镖队友", 12),
-        ("运镖组队奖励", 20),
-        ("前两周心悦", 10),
-        ("自动组队", 8),
-        ("编年史", 14),
-        ("年史碎片", 8),
-        ("搭档", 20),
-        ("上月", 4),
-        ("自动匹配", 8),
-        ("论坛代币券", 10),
-    )
+    heads = [spec[1] for spec in SAS_COLUMN_SPECS]
+    colSizes = [spec[2] for spec in SAS_COLUMN_SPECS]
 
     logger.info(tableify(heads, colSizes))
     for row in rows:

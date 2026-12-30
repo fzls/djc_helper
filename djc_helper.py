@@ -581,6 +581,42 @@ class DjcHelper:
         return activity_funcs_to_run
 
     @try_except(show_exception_info=False)
+    def collect_activity_summary_items(self, activities) -> list[dict]:
+        """活动概览单组条目数据（与 PC show_activities_summary 的表格行数据共用）。"""
+        items = []
+        for idx, name_and_func in enumerate(activities):
+            act_name, act_func = name_and_func
+            op_func_name = act_func.__name__ + "_op"
+
+            end_time = parse_time(not_know_end_time____)
+            act_info = None
+            try:
+                act_info = get_not_ams_act(act_name)
+                if act_info is None and hasattr(self, op_func_name):
+                    act_info = getattr(self, op_func_name)("获取活动信息", "", get_act_info_only=True)
+            except Exception as e:
+                logger.debug(f"请求{act_name} 出错了", exc_info=e)
+
+            if act_info is not None:
+                end_time = parse_time(act_info.get_endtime())
+
+            expired = is_act_expired(format_time(end_time))
+            line_color = "bold_black" if expired else "bold_green"
+            end_time_str = format_time(end_time, "%Y-%m-%d")
+            remaining_days = (end_time - get_now()).days
+            items.append(
+                {
+                    "idx": idx + 1,
+                    "name": act_name,
+                    "end_time_str": end_time_str,
+                    "remaining_days": remaining_days,
+                    "url": get_act_url(act_name),
+                    "expired": expired,
+                    "line_color": line_color,
+                }
+            )
+        return items
+
     def show_activities_summary(self, user_buy_info: BuyInfo):
         # 需要运行的活动
         free_activities = self.free_activities()
@@ -589,7 +625,8 @@ class DjcHelper:
         # 展示活动的信息
         def get_activities_summary(categray: str, activities: list) -> str:
             activities_summary = ""
-            if len(activities) != 0:
+            items = self.collect_activity_summary_items(activities)
+            if len(items) != 0:
                 activities_summary += f"\n目前的{categray}活动如下："
 
                 heads, colSizes = zip(
@@ -601,40 +638,14 @@ class DjcHelper:
                 )
 
                 activities_summary += "\n" + color("bold_green") + tableify(heads, colSizes)
-                for idx, name_and_func in enumerate(activities):
-                    act_name, act_func = name_and_func
-
-                    op_func_name = act_func.__name__ + "_op"
-
-                    end_time = parse_time(not_know_end_time____)
-                    # 可能是非ams活动
-                    act_info = None
-                    try:
-                        act_info = get_not_ams_act(act_name)
-                        if act_info is None and hasattr(self, op_func_name):
-                            # 可能是ams或ide活动
-                            act_info = getattr(self, op_func_name)("获取活动信息", "", get_act_info_only=True)
-                    except Exception as e:
-                        logger.debug(f"请求{act_name} 出错了", exc_info=e)
-
-                    if act_info is not None:
-                        end_time = parse_time(act_info.get_endtime())
-
-                    line_color = "bold_green"
-                    if is_act_expired(format_time(end_time)):
-                        line_color = "bold_black"
-
-                    end_time_str = format_time(end_time, "%Y-%m-%d")
-                    remaining_days = (end_time - get_now()).days
-                    print_act_name = padLeftRight(act_name, colSizes[1], mode="left", need_truncate=True)
-                    act_url = padLeftRight(get_act_url(act_name), colSizes[-1], mode="left")
-
-                    # activities_summary += with_color(line_color, f'\n    {idx + 1:2d}. {print_act_name} 将结束于{end_time_str}(剩余 {remaining_days:3d} 天)，活动链接为： {act_url}')
+                for item in items:
+                    print_act_name = padLeftRight(item["name"], colSizes[1], mode="left", need_truncate=True)
+                    act_url = padLeftRight(item["url"], colSizes[-1], mode="left")
                     activities_summary += (
                         "\n"
-                        + color(line_color)
+                        + color(item["line_color"])
                         + tableify(
-                            [idx + 1, print_act_name, end_time_str, remaining_days, act_url],
+                            [item["idx"], print_act_name, item["end_time_str"], item["remaining_days"], act_url],
                             colSizes,
                             need_truncate=False,
                         )

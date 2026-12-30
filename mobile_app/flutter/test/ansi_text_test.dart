@@ -41,4 +41,30 @@ void main() {
     final spans = parseAnsi('\x1B[1;31mred\x1B[0m', theme: AnsiPalette.dark);
     expect((spans[0] as TextSpan).style?.color, AnsiPalette.dark.bright[1]);
   });
+
+  group('parseCompactLogLine 简洁模式解析', () {
+    final realLines = [
+      '\x1B[1;35m04:20:21\x1B[0m \x1B[35mNone:11865\x1B[0m \x1B[32mINFO : hello \x1B[1;32mgreen\x1B[0m',
+      '\x1B[1;35m04:20:21\x1B[0m \x1B[35mNone:7  \x1B[0m \x1B[33mWARNI: 登陆信息已过期\x1B[0m',
+      '\x1B[1;35m04:20:21\x1B[0m \x1B[35mNone:7  \x1B[0m \x1B[1;31mERROR: 出错了\x1B[0m',
+    ];
+
+    test('真实 consoleLogFormatter 三级别前缀剥离且正文颜色保留', () {
+      final levels = ['INFO', 'WARN', 'ERROR'];
+      final bodies = ['hello green', '登陆信息已过期', '出错了'];
+      for (var i = 0; i < realLines.length; i++) {
+        final c = parseCompactLogLine(realLines[i], theme: AnsiPalette.light);
+        expect(c.level, levels[i], reason: realLines[i]);
+        expect(c.barColor, AnsiPalette.light.levelColors[levels[i]]);
+        expect(c.spans.map((e) => e.toPlainText()).join(), bodies[i]);
+      }
+    });
+
+    test('[INFO] 桥接日志剥掉括号前缀', () {
+      final c = parseCompactLogLine('[INFO] 风之凌殇 移动端账密自动登录开始（普通）');
+      expect(c.level, 'INFO');
+      expect(
+          c.spans.map((e) => e.toPlainText()).join(), '风之凌殇 移动端账密自动登录开始（普通）');
+    });
+  });
 }

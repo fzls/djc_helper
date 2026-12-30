@@ -87,11 +87,13 @@ class AnsiPalette {
     },
   );
 
-  static AnsiTheme forBrightness(Brightness brightness) => brightness == Brightness.dark ? dark : light;
+  static AnsiTheme forBrightness(Brightness brightness) =>
+      brightness == Brightness.dark ? dark : light;
 }
 
 final RegExp _ansiSgrPattern = RegExp(r'\x1B\[([0-9;]*)m');
-final RegExp _levelPrefixPattern = RegExp(r'^\[(DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|PRINT)\]\s?');
+final RegExp _levelPrefixPattern =
+    RegExp(r'^\[(DEBUG|INFO|WARN|WARNING|ERROR|CRITICAL|PRINT)\]\s?');
 
 TextStyle _baseStyleFor(AnsiTheme theme) => TextStyle(
       fontSize: 12,
@@ -162,7 +164,13 @@ List<InlineSpan> parseAnsi(
     if (buf.isEmpty) return;
     spans.add(TextSpan(
       text: buf.toString(),
-      style: _styleFor(fg: fg, bg: bg, bold: bold, dim: dim, baseStyle: resolvedBase, theme: theme),
+      style: _styleFor(
+          fg: fg,
+          bg: bg,
+          bold: bold,
+          dim: dim,
+          baseStyle: resolvedBase,
+          theme: theme),
     ));
     buf.clear();
   }
@@ -280,4 +288,81 @@ List<InlineSpan> buildLogLineSpans(
     ];
   }
   return parseAnsi(line, theme: theme, baseStyle: resolvedBase);
+}
+
+/// 手机日志列表「简洁模式」解析结果：左侧级别色条颜色 + 去掉前缀后的正文 spans（保留正文内 ANSI 颜色）。
+class CompactLogLine {
+  final String level; // INFO / WARN / ERROR / DEBUG / PRINT / ''（未识别）
+  final Color barColor;
+  final List<InlineSpan> spans;
+
+  const CompactLogLine({
+    required this.level,
+    required this.barColor,
+    required this.spans,
+  });
+}
+
+const String _logGap = r'(?:\s|\x1b\[[0-9;]*m)*';
+// PC consoleLogFormatter 行：字段之间可能是「补位空格+重置码+空格+颜色码」任意交替；冒号后只跳一个空格保留正文颜色
+final RegExp _pcLogLinePattern = RegExp(
+  '^$_logGap(\\d{2}:\\d{2}:\\d{2})$_logGap([^\\s\\x1b]+:\\d+)$_logGap([A-Z]+)$_logGap:\\s?([\\s\\S]*)\$',
+);
+
+String _normalizeLevel(String raw) {
+  final up = raw.toUpperCase().trim();
+  if (up == 'WARNI' || up == 'WARNING') return 'WARN';
+  return up;
+}
+
+/// 解析日志行的简洁展示：左侧级别色条颜色 + 去掉时间/代码位置/级别前缀的正文。
+CompactLogLine parseCompactLogLine(
+  String line, {
+  AnsiTheme theme = AnsiPalette.light,
+}) {
+  Color levelColor(String lv) {
+    if (lv.isEmpty) {
+      // 未识别行用淡灰细条，减少视觉噪音
+      return (theme.levelColors['PRINT'] ?? theme.foreground)
+          .withValues(alpha: 0.35);
+    }
+    return theme.levelColors[lv] ?? theme.foreground;
+  }
+
+  String? lv;
+  String? bodyRaw;
+
+  final pcMatch = _pcLogLinePattern.firstMatch(line);
+  if (pcMatch != null) {
+    lv = _normalizeLevel(pcMatch.group(3) ?? '');
+    bodyRaw = pcMatch.group(4) ?? '';
+  } else {
+    final bracket = _levelPrefixPattern.firstMatch(line);
+    if (bracket != null) {
+      lv = _normalizeLevel(bracket.group(1) ?? '');
+      bodyRaw = line.substring(bracket.end);
+    }
+  }
+
+  if (lv != null && bodyRaw != null) {
+    return CompactLogLine(
+      level: lv,
+      barColor: levelColor(lv),
+      spans: parseAnsi(bodyRaw, theme: theme),
+    );
+  }
+
+  // 未匹配前缀的行（如 Traceback 续行、纯文本输出）：保留整行颜色，尝试按错误关键字给色条提示
+  final plain = stripAnsi(line);
+  String inferred = '';
+  if (plain.startsWith('Traceback') ||
+      plain.contains('ERROR') ||
+      plain.contains('Exception')) {
+    inferred = 'ERROR';
+  }
+  return CompactLogLine(
+    level: inferred,
+    barColor: levelColor(inferred),
+    spans: parseAnsi(line, theme: theme),
+  );
 }

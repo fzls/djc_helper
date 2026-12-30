@@ -225,6 +225,10 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
               canPop: false,
               onPopInvokedWithResult: (didPop, result) {
                 if (didPop) return;
+                if (_host.logFullscreen.value) {
+                  _host.logFullscreen.value = false;
+                  return;
+                }
                 // 登录 WebView 可见时，系统返回键只把登录页隐藏到后台（不退出 App、不破坏登录页历史），
                 // 避免退到空白页后 Python 仍在傻等登录完成
                 if (_host.webviewVisible.value) {
@@ -240,205 +244,217 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                   SystemNavigator.pop();
                 }
               },
-              child: Scaffold(
-                appBar: AppBar(
-                  title: const Text('DNF蚊子腿小助手（移动端）'),
-                  actions: [
-                    AnimatedBuilder(
-                      animation: Listenable.merge([
-                        _host.loginActive,
-                        _host.webviewVisible,
-                      ]),
-                      builder: (context, _) {
-                        if (!_host.loginActive.value ||
-                            _host.webviewVisible.value) {
-                          return const SizedBox.shrink();
-                        }
-                        return Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: FilledButton.tonalIcon(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.orange.shade700,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 4),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _host.logFullscreen,
+                builder: (context, logFs, _) => Scaffold(
+                  appBar: logFs
+                      ? null
+                      : AppBar(
+                          title: const Text('DNF蚊子腿小助手（移动端）'),
+                          actions: [
+                            AnimatedBuilder(
+                              animation: Listenable.merge([
+                                _host.loginActive,
+                                _host.webviewVisible,
+                              ]),
+                              builder: (context, _) {
+                                if (!_host.loginActive.value ||
+                                    _host.webviewVisible.value) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: FilledButton.tonalIcon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.orange.shade700,
+                                      foregroundColor: Colors.white,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 4),
+                                    ),
+                                    onPressed: () =>
+                                        _host.webviewVisible.value = true,
+                                    icon: const Icon(Icons.login, size: 18),
+                                    label: const Text('回到登录页'),
+                                  ),
+                                );
+                              },
                             ),
-                            onPressed: () => _host.webviewVisible.value = true,
-                            icon: const Icon(Icons.login, size: 18),
-                            label: const Text('回到登录页'),
-                          ),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-                body: ValueListenableBuilder<bool>(
-                  valueListenable: _host.webviewVisible,
-                  builder: (context, webviewVisible, _) {
-                    final screen = MediaQuery.sizeOf(context);
-                    return Stack(
-                      children: [
-                        if (!_ready)
-                          Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const CircularProgressIndicator(),
-                                const SizedBox(height: 16),
-                                Text(_initError.isEmpty
-                                    ? '正在启动本地 Python 运行时...'
-                                    : '启动失败: $_initError'),
-                              ],
-                            ),
-                          )
-                        else
-                          _MainTabs(key: _mainTabsKey),
-                        // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
-                        // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
-                        Positioned(
-                          left: webviewVisible ? 0 : -10,
-                          top: webviewVisible ? 0 : -10,
-                          width: webviewVisible ? screen.width : 1,
-                          height: webviewVisible ? screen.height : 1,
-                          child: IgnorePointer(
-                            ignoring: !webviewVisible,
-                            child: Column(
-                              children: [
-                                SizedBox(
-                                  height: webviewVisible
-                                      ? MediaQuery.paddingOf(context).top + 48
-                                      : 0,
-                                  child: webviewVisible
-                                      ? Material(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .primaryContainer,
-                                          child: Padding(
-                                            padding: EdgeInsets.only(
-                                                top: MediaQuery.paddingOf(
-                                                        context)
-                                                    .top),
-                                            child: Row(
-                                              children: [
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: ValueListenableBuilder<
-                                                      String>(
-                                                    valueListenable:
-                                                        _host.webviewHint,
-                                                    builder:
-                                                        (context, hint, _) {
-                                                      return ValueListenableBuilder<
-                                                          String>(
-                                                        valueListenable: _host
-                                                            .loginContextLabel,
-                                                        builder: (context,
-                                                            ctxLabel, __) {
-                                                          return Column(
-                                                            mainAxisSize:
-                                                                MainAxisSize
-                                                                    .min,
-                                                            crossAxisAlignment:
-                                                                CrossAxisAlignment
-                                                                    .start,
-                                                            mainAxisAlignment:
-                                                                MainAxisAlignment
-                                                                    .center,
-                                                            children: [
-                                                              Text(
-                                                                ctxLabel.isEmpty
-                                                                    ? '登录 / 授权'
-                                                                    : ctxLabel,
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
-                                                                style:
-                                                                    const TextStyle(
-                                                                  fontSize: 12,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .bold,
-                                                                ),
-                                                              ),
-                                                              Text(
-                                                                hint.isEmpty
-                                                                    ? '完成后会自动切回应用'
-                                                                    : hint,
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
-                                                                style:
-                                                                    TextStyle(
-                                                                  fontSize: 11,
-                                                                  fontWeight: hint.isEmpty
-                                                                      ? FontWeight
-                                                                          .normal
-                                                                      : FontWeight
-                                                                          .bold,
-                                                                  color: hint
-                                                                          .isEmpty
-                                                                      ? Theme.of(
-                                                                              context)
-                                                                          .colorScheme
-                                                                          .onSurfaceVariant
-                                                                      : Colors
-                                                                          .redAccent,
-                                                                ),
-                                                              ),
-                                                            ],
-                                                          );
-                                                        },
-                                                      );
-                                                    },
-                                                  ),
-                                                ),
-                                                TextButton(
-                                                  onPressed: () => _host
-                                                      .webviewVisible
-                                                      .value = false,
-                                                  child: const Text('隐藏到后台'),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        )
-                                      : null,
-                                ),
-                                Expanded(child: LoginWebView(host: _host)),
-                              ],
-                            ),
-                          ),
+                          ],
                         ),
-                        // 新账号/新场景登录开始时在顶栏下方短暂提示约 3.5 秒（IgnorePointer 不拦截任何点击，不遮挡题目）
-                        Positioned(
-                          top: MediaQuery.paddingOf(context).top + 54,
-                          left: 20,
-                          right: 20,
-                          child: IgnorePointer(
-                            child: AnimatedOpacity(
-                              opacity: (_loginToastVisible && webviewVisible)
-                                  ? 1
-                                  : 0,
-                              duration: const Duration(milliseconds: 250),
-                              child: Center(
-                                child: Material(
-                                  elevation: 8,
-                                  color: Colors.black.withValues(alpha: 0.8),
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 14, vertical: 8),
-                                    child: Text(
-                                      _host.loginToastMessage,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.bold,
+                  body: ValueListenableBuilder<bool>(
+                    valueListenable: _host.webviewVisible,
+                    builder: (context, webviewVisible, _) {
+                      final screen = MediaQuery.sizeOf(context);
+                      return Stack(
+                        children: [
+                          if (!_ready)
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const CircularProgressIndicator(),
+                                  const SizedBox(height: 16),
+                                  Text(_initError.isEmpty
+                                      ? '正在启动本地 Python 运行时...'
+                                      : '启动失败: $_initError'),
+                                ],
+                              ),
+                            )
+                          else
+                            SafeArea(
+                              top: logFs,
+                              bottom: false,
+                              child: _MainTabs(key: _mainTabsKey),
+                            ),
+                          // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
+                          // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
+                          Positioned(
+                            left: webviewVisible ? 0 : -10,
+                            top: webviewVisible ? 0 : -10,
+                            width: webviewVisible ? screen.width : 1,
+                            height: webviewVisible ? screen.height : 1,
+                            child: IgnorePointer(
+                              ignoring: !webviewVisible,
+                              child: Column(
+                                children: [
+                                  SizedBox(
+                                    height: webviewVisible
+                                        ? MediaQuery.paddingOf(context).top + 48
+                                        : 0,
+                                    child: webviewVisible
+                                        ? Material(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .primaryContainer,
+                                            child: Padding(
+                                              padding: EdgeInsets.only(
+                                                  top: MediaQuery.paddingOf(
+                                                          context)
+                                                      .top),
+                                              child: Row(
+                                                children: [
+                                                  const SizedBox(width: 12),
+                                                  Expanded(
+                                                    child:
+                                                        ValueListenableBuilder<
+                                                            String>(
+                                                      valueListenable:
+                                                          _host.webviewHint,
+                                                      builder:
+                                                          (context, hint, _) {
+                                                        return ValueListenableBuilder<
+                                                            String>(
+                                                          valueListenable: _host
+                                                              .loginContextLabel,
+                                                          builder: (context,
+                                                              ctxLabel, __) {
+                                                            return Column(
+                                                              mainAxisSize:
+                                                                  MainAxisSize
+                                                                      .min,
+                                                              crossAxisAlignment:
+                                                                  CrossAxisAlignment
+                                                                      .start,
+                                                              mainAxisAlignment:
+                                                                  MainAxisAlignment
+                                                                      .center,
+                                                              children: [
+                                                                Text(
+                                                                  ctxLabel.isEmpty
+                                                                      ? '登录 / 授权'
+                                                                      : ctxLabel,
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style:
+                                                                      const TextStyle(
+                                                                    fontSize:
+                                                                        12,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .bold,
+                                                                  ),
+                                                                ),
+                                                                Text(
+                                                                  hint.isEmpty
+                                                                      ? '完成后会自动切回应用'
+                                                                      : hint,
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
+                                                                  style:
+                                                                      TextStyle(
+                                                                    fontSize:
+                                                                        11,
+                                                                    fontWeight: hint.isEmpty
+                                                                        ? FontWeight
+                                                                            .normal
+                                                                        : FontWeight
+                                                                            .bold,
+                                                                    color: hint
+                                                                            .isEmpty
+                                                                        ? Theme.of(context)
+                                                                            .colorScheme
+                                                                            .onSurfaceVariant
+                                                                        : Colors
+                                                                            .redAccent,
+                                                                  ),
+                                                                ),
+                                                              ],
+                                                            );
+                                                          },
+                                                        );
+                                                      },
+                                                    ),
+                                                  ),
+                                                  TextButton(
+                                                    onPressed: () => _host
+                                                        .webviewVisible
+                                                        .value = false,
+                                                    child: const Text('隐藏到后台'),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                  Expanded(child: LoginWebView(host: _host)),
+                                ],
+                              ),
+                            ),
+                          ),
+                          // 新账号/新场景登录开始时在顶栏下方短暂提示约 3.5 秒（IgnorePointer 不拦截任何点击，不遮挡题目）
+                          Positioned(
+                            top: MediaQuery.paddingOf(context).top + 54,
+                            left: 20,
+                            right: 20,
+                            child: IgnorePointer(
+                              child: AnimatedOpacity(
+                                opacity: (_loginToastVisible && webviewVisible)
+                                    ? 1
+                                    : 0,
+                                duration: const Duration(milliseconds: 250),
+                                child: Center(
+                                  child: Material(
+                                    elevation: 8,
+                                    color: Colors.black.withValues(alpha: 0.8),
+                                    borderRadius: BorderRadius.circular(20),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 8),
+                                      child: Text(
+                                        _host.loginToastMessage,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -446,79 +462,82 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                               ),
                             ),
                           ),
-                        ),
-                        // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
-                        // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
-                        if (webviewVisible)
-                          ValueListenableBuilder<String>(
-                            valueListenable: _host.webviewHint,
-                            builder: (context, hint, _) {
-                              if (hint.isEmpty) return const SizedBox.shrink();
-                              // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
-                              return Align(
-                                alignment: const Alignment(0, -0.62),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 20),
-                                  child: Material(
-                                    elevation: 14,
-                                    color: Colors.red.shade700,
-                                    borderRadius: BorderRadius.circular(16),
-                                    child: Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          20, 18, 20, 6),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          const Row(
-                                            children: [
-                                              Icon(Icons.warning_amber_rounded,
-                                                  color: Colors.white,
-                                                  size: 34),
-                                              SizedBox(width: 8),
-                                              Expanded(
-                                                child: Text(
-                                                  '需要您手动完成验证',
-                                                  style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 20,
-                                                      fontWeight:
-                                                          FontWeight.bold),
+                          // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
+                          // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
+                          if (webviewVisible)
+                            ValueListenableBuilder<String>(
+                              valueListenable: _host.webviewHint,
+                              builder: (context, hint, _) {
+                                if (hint.isEmpty)
+                                  return const SizedBox.shrink();
+                                // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
+                                return Align(
+                                  alignment: const Alignment(0, -0.62),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 20),
+                                    child: Material(
+                                      elevation: 14,
+                                      color: Colors.red.shade700,
+                                      borderRadius: BorderRadius.circular(16),
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                            20, 18, 20, 6),
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Row(
+                                              children: [
+                                                Icon(
+                                                    Icons.warning_amber_rounded,
+                                                    color: Colors.white,
+                                                    size: 34),
+                                                SizedBox(width: 8),
+                                                Expanded(
+                                                  child: Text(
+                                                    '需要您手动完成验证',
+                                                    style: TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 20,
+                                                        fontWeight:
+                                                            FontWeight.bold),
+                                                  ),
                                                 ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 10),
-                                          Text(hint,
-                                              style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 16,
-                                                  height: 1.4)),
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.end,
-                                            children: [
-                                              TextButton(
-                                                style: TextButton.styleFrom(
-                                                    foregroundColor:
-                                                        Colors.white),
-                                                onPressed: () => _host
-                                                    .webviewHint.value = '',
-                                                child: const Text('知道了，先隐藏提示'),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 10),
+                                            Text(hint,
+                                                style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 16,
+                                                    height: 1.4)),
+                                            Row(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              children: [
+                                                TextButton(
+                                                  style: TextButton.styleFrom(
+                                                      foregroundColor:
+                                                          Colors.white),
+                                                  onPressed: () => _host
+                                                      .webviewHint.value = '',
+                                                  child:
+                                                      const Text('知道了，先隐藏提示'),
+                                                ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                              );
-                            },
-                          ),
-                      ],
-                    );
-                  },
+                                );
+                              },
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -540,6 +559,7 @@ class _MainTabsState extends State<_MainTabs> {
   final GlobalKey<ConfigPageState> _configKey = GlobalKey<ConfigPageState>();
   int _index = 0;
   bool _running = false;
+  bool _showFullLogPrefix = false;
 
   Future<void> startRunFromExternal() async {
     if (!mounted) return;
@@ -576,14 +596,24 @@ class _MainTabsState extends State<_MainTabs> {
             ],
           ),
         ),
-        BottomNavigationBar(
-          currentIndex: _index,
-          onTap: (i) => setState(() => _index = i),
-          items: const [
-            BottomNavigationBarItem(icon: Icon(Icons.settings), label: '配置'),
-            BottomNavigationBarItem(
-                icon: Icon(Icons.play_arrow), label: '运行/日志'),
-          ],
+        ValueListenableBuilder<bool>(
+          valueListenable: host.logFullscreen,
+          builder: (context, logFs, _) {
+            if (logFs) return const SizedBox.shrink();
+            return BottomNavigationBar(
+              currentIndex: _index,
+              onTap: (i) {
+                setState(() => _index = i);
+                if (host.logFullscreen.value) host.logFullscreen.value = false;
+              },
+              items: const [
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.settings), label: '配置'),
+                BottomNavigationBarItem(
+                    icon: Icon(Icons.play_arrow), label: '运行/日志'),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -636,27 +666,49 @@ class _MainTabsState extends State<_MainTabs> {
   Widget _buildLogPage(HostServer host, PythonRuntime runtime) {
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Expanded(
-                child: ElevatedButton.icon(
-                  onPressed: _running ? null : () => _startRun(host, runtime),
-                  icon: const Icon(Icons.play_circle),
-                  label: Text(_running ? '运行中...' : '运行小助手'),
-                ),
+        ValueListenableBuilder<bool>(
+          valueListenable: host.logFullscreen,
+          builder: (context, logFs, _) {
+            if (logFs) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed:
+                          _running ? null : () => _startRun(host, runtime),
+                      icon: const Icon(Icons.play_circle),
+                      label: Text(_running ? '运行中...' : '运行小助手'),
+                    ),
+                  ),
+                  if (_running) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => _stopRun(host, runtime),
+                      icon: const Icon(Icons.stop_circle_outlined),
+                      label: const Text('停止'),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: _showFullLogPrefix ? '点击切换为简洁正文' : '点击显示完整时间/位置前缀',
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: () => setState(
+                          () => _showFullLogPrefix = !_showFullLogPrefix),
+                      child: Text(
+                        _showFullLogPrefix ? '前缀:开' : '前缀:关',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              if (_running) ...[
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: () => _stopRun(host, runtime),
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: const Text('停止'),
-                ),
-              ],
-            ],
-          ),
+            );
+          },
         ),
         AnimatedBuilder(
           animation: Listenable.merge([
@@ -687,7 +739,9 @@ class _MainTabsState extends State<_MainTabs> {
             );
           },
         ),
-        Expanded(child: _LogListView(host: host)),
+        Expanded(
+            child:
+                _LogListView(host: host, showFullPrefix: _showFullLogPrefix)),
       ],
     );
   }
@@ -696,8 +750,9 @@ class _MainTabsState extends State<_MainTabs> {
 /// 运行日志列表：有新日志时自动跟随最底部（手动上翻查看历史后暂停跟随），并提供跳转最上/最下按钮。
 class _LogListView extends StatefulWidget {
   final HostServer host;
+  final bool showFullPrefix;
 
-  const _LogListView({required this.host});
+  const _LogListView({required this.host, this.showFullPrefix = false});
 
   @override
   State<_LogListView> createState() => _LogListViewState();
@@ -709,6 +764,7 @@ class _LogListViewState extends State<_LogListView> {
   bool _stickToBottom = true;
   bool _autoScrolling = false;
   bool _userDragging = false;
+  double _dragAccum = 0;
 
   void _jumpToOffset(double target, {bool animate = true}) {
     if (!_scrollController.hasClients) return;
@@ -761,34 +817,169 @@ class _LogListViewState extends State<_LogListView> {
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
-    if (_autoScrolling) return false;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
-      // 用户手动上翻查看历史日志，暂停自动跟随；回到底部后恢复跟随
+      // 用户手指开始拖动：立即终止自动跟随，避免后台新日志把用户滚动拉回底部
+      _autoScrolling = false;
       _userDragging = true;
       _stickToBottom = false;
-    } else if (notification is ScrollEndNotification &&
-        _userDragging &&
-        _scrollController.hasClients) {
-      _userDragging = false;
-      final pos = _scrollController.position;
-      _stickToBottom = pos.maxScrollExtent - pos.pixels <= 60;
+      _dragAccum = 0;
+      return false;
+    }
+    if ((notification is ScrollUpdateNotification &&
+            notification.dragDetails != null) ||
+        (notification is OverscrollNotification &&
+            notification.dragDetails != null)) {
+      // 手指下拉（看上面历史日志，scrollDelta<0）累计阈值进入全屏；手指上拉（往最新日志，>0）退出全屏
+      final double delta = notification is ScrollUpdateNotification
+          ? (notification.scrollDelta ?? 0)
+          : (notification as OverscrollNotification).overscroll;
+      _dragAccum += delta;
+      final host = widget.host;
+      if (!host.logFullscreen.value && _dragAccum < -40) {
+        host.logFullscreen.value = true;
+        _dragAccum = 0;
+      } else if (host.logFullscreen.value && _dragAccum > 50) {
+        host.logFullscreen.value = false;
+        _dragAccum = 0;
+      }
+      return false;
+    }
+    if (notification is ScrollEndNotification) {
+      _dragAccum = 0;
+      if (_userDragging) {
+        _userDragging = false;
+        if (!_autoScrolling && _scrollController.hasClients) {
+          final pos = _scrollController.position;
+          _stickToBottom = pos.maxScrollExtent - pos.pixels <= 60;
+        }
+      }
+      return false;
     }
     return false;
+  }
+
+  Future<void> _showLogDetail(
+      BuildContext context, String rawLine, AnsiTheme theme) async {
+    final compact = parseCompactLogLine(rawLine, theme: theme);
+    final levelText = compact.level;
+    final levelColor = compact.barColor;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Text('日志详情',
+                      style:
+                          TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                  const SizedBox(width: 8),
+                  if (levelText.isNotEmpty)
+                    Text(
+                      levelText,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: levelColor,
+                      ),
+                    ),
+                ],
+              ),
+              const Divider(height: 16),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.5,
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText.rich(
+                    TextSpan(
+                      style: const TextStyle(fontSize: 13, height: 1.35),
+                      children: buildLogLineSpans(rawLine, theme: theme),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton.icon(
+                    onPressed: () {
+                      Clipboard.setData(
+                          ClipboardData(text: stripAnsi(rawLine)));
+                      Navigator.of(ctx).pop();
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已复制该条日志')),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_outlined, size: 18),
+                    label: const Text('复制该行'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _logList(List<String> lines, AnsiTheme ansiTheme) {
     return ListView.builder(
       controller: _scrollController,
       itemCount: lines.length,
-      itemBuilder: (context, i) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-        child: Text.rich(
-          TextSpan(
-            children: buildLogLineSpans(lines[i], theme: ansiTheme),
+      itemBuilder: (context, i) {
+        final line = lines[i];
+        if (widget.showFullPrefix) {
+          return Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: () => _showLogDetail(context, line, ansiTheme),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                child: Text.rich(
+                  TextSpan(
+                    children: buildLogLineSpans(line, theme: ansiTheme),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        final compact = parseCompactLogLine(line, theme: ansiTheme);
+        return Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: () => _showLogDetail(context, line, ansiTheme),
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  left: BorderSide(color: compact.barColor, width: 3),
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(8, 3, 10, 3),
+              child: Text.rich(
+                TextSpan(
+                  style: const TextStyle(fontSize: 12.5, height: 1.3),
+                  children: compact.spans,
+                ),
+              ),
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 

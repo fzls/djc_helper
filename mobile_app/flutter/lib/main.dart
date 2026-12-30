@@ -37,11 +37,14 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
   bool _showingAlert = false;
   bool _ready = false;
   String _initError = '';
+  bool _loginToastVisible = false;
+  Timer? _loginToastTimer;
   String? _pendingOneKeyUrl;
 
   @override
   void initState() {
     super.initState();
+    _host.loginToastTick.addListener(_showLoginToastBriefly);
     _host.onAlert = _onAlert;
     NativeBridge.setMethodCallHandler((call) async {
       if (call.method == 'onStopRequested') {
@@ -185,8 +188,18 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
         trigger: 'start', context: context));
   }
 
+  void _showLoginToastBriefly() {
+    _loginToastTimer?.cancel();
+    if (mounted) setState(() => _loginToastVisible = true);
+    _loginToastTimer = Timer(const Duration(milliseconds: 3500), () {
+      if (mounted) setState(() => _loginToastVisible = false);
+    });
+  }
+
   @override
   void dispose() {
+    _loginToastTimer?.cancel();
+    _host.loginToastTick.removeListener(_showLoginToastBriefly);
     _host.dispose();
     super.dispose();
   }
@@ -231,15 +244,31 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                 appBar: AppBar(
                   title: const Text('DNF蚊子腿小助手（移动端）'),
                   actions: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Center(
-                        child: Text(
-                          _ready ? 'Python 就绪' : '启动中',
-                          style: TextStyle(
-                              color: _ready ? Colors.green : Colors.orange),
-                        ),
-                      ),
+                    AnimatedBuilder(
+                      animation: Listenable.merge([
+                        _host.loginActive,
+                        _host.webviewVisible,
+                      ]),
+                      builder: (context, _) {
+                        if (!_host.loginActive.value ||
+                            _host.webviewVisible.value) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: FilledButton.tonalIcon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.orange.shade700,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 4),
+                            ),
+                            onPressed: () => _host.webviewVisible.value = true,
+                            icon: const Icon(Icons.login, size: 18),
+                            label: const Text('回到登录页'),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -297,22 +326,72 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                                                       String>(
                                                     valueListenable:
                                                         _host.webviewHint,
-                                                    builder: (context, hint,
-                                                            _) =>
-                                                        hint.isEmpty
-                                                            ? const Text(
-                                                                '登录 / 授权（完成后会自动继续）')
-                                                            : Text(
-                                                                hint,
+                                                    builder:
+                                                        (context, hint, _) {
+                                                      return ValueListenableBuilder<
+                                                          String>(
+                                                        valueListenable: _host
+                                                            .loginContextLabel,
+                                                        builder: (context,
+                                                            ctxLabel, __) {
+                                                          return Column(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            mainAxisAlignment:
+                                                                MainAxisAlignment
+                                                                    .center,
+                                                            children: [
+                                                              Text(
+                                                                ctxLabel.isEmpty
+                                                                    ? '登录 / 授权'
+                                                                    : ctxLabel,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
                                                                 style:
                                                                     const TextStyle(
+                                                                  fontSize: 12,
                                                                   fontWeight:
                                                                       FontWeight
                                                                           .bold,
-                                                                  color: Colors
-                                                                      .redAccent,
                                                                 ),
                                                               ),
+                                                              Text(
+                                                                hint.isEmpty
+                                                                    ? '完成后会自动切回应用'
+                                                                    : hint,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight: hint.isEmpty
+                                                                      ? FontWeight
+                                                                          .normal
+                                                                      : FontWeight
+                                                                          .bold,
+                                                                  color: hint
+                                                                          .isEmpty
+                                                                      ? Theme.of(
+                                                                              context)
+                                                                          .colorScheme
+                                                                          .onSurfaceVariant
+                                                                      : Colors
+                                                                          .redAccent,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          );
+                                                        },
+                                                      );
+                                                    },
                                                   ),
                                                 ),
                                                 TextButton(
@@ -329,6 +408,42 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                                 ),
                                 Expanded(child: LoginWebView(host: _host)),
                               ],
+                            ),
+                          ),
+                        ),
+                        // 新账号/新场景登录开始时在顶栏下方短暂提示约 3.5 秒（IgnorePointer 不拦截任何点击，不遮挡题目）
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 54,
+                          left: 20,
+                          right: 20,
+                          child: IgnorePointer(
+                            child: AnimatedOpacity(
+                              opacity: (_loginToastVisible && webviewVisible)
+                                  ? 1
+                                  : 0,
+                              duration: const Duration(milliseconds: 250),
+                              child: Center(
+                                child: Material(
+                                  elevation: 8,
+                                  color: Colors.black.withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 8),
+                                    child: Text(
+                                      _host.loginToastMessage,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -542,6 +657,35 @@ class _MainTabsState extends State<_MainTabs> {
               ],
             ],
           ),
+        ),
+        AnimatedBuilder(
+          animation: Listenable.merge([
+            host.loginActive,
+            host.webviewVisible,
+            host.loginContextLabel,
+          ]),
+          builder: (context, _) {
+            if (!host.loginActive.value || host.webviewVisible.value) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Material(
+                color: Colors.orange.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                child: ListTile(
+                  dense: true,
+                  leading: const Icon(Icons.login, color: Colors.deepOrange),
+                  title: Text(
+                    '正在等待${host.loginContextLabel.value}完成，点击返回登录页',
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => host.webviewVisible.value = true,
+                ),
+              ),
+            );
+          },
         ),
         Expanded(child: _LogListView(host: host)),
       ],

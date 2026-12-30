@@ -31,6 +31,16 @@ class HostServer {
 
   /// 登录页顶部横幅提示（例如需要用户完成滑块/选图/短信验证）；空字符串表示无提示
   final ValueNotifier<String> webviewHint = ValueNotifier<String>('');
+
+  /// 当前是否有登录流程正在进行（用于「隐藏到后台」后显示回到登录页入口）
+  final ValueNotifier<bool> loginActive = ValueNotifier<bool>(false);
+
+  /// 当前登录的「【账号】场景 · 方式」短标签（登录页顶栏左侧常驻显示）
+  final ValueNotifier<String> loginContextLabel = ValueNotifier<String>('');
+
+  /// 新登录上下文开始时递增，驱动一次约 3.5 秒自动消失的浮动提示
+  final ValueNotifier<int> loginToastTick = ValueNotifier<int>(0);
+  String loginToastMessage = '';
   final List<String> _logBuffer = [];
   String logFilePath = '';
 
@@ -122,6 +132,22 @@ class HostServer {
         return true;
       case 'ui.hint':
         webviewHint.value = p['text'] as String? ?? '';
+        return true;
+      case 'ui.loginContext':
+        final active = p['active'] == true;
+        loginActive.value = active;
+        if (active) {
+          final account = p['account'] as String? ?? '';
+          final scene = p['scene'] as String? ?? '';
+          final modeDesc = p['modeDesc'] as String? ?? '';
+          final label = '【$account】$scene';
+          final full = '$label${modeDesc.isEmpty ? '' : ' · $modeDesc'}';
+          loginContextLabel.value = label;
+          if (p['notify'] != false) {
+            loginToastMessage = '正在登录：$full';
+            loginToastTick.value++;
+          }
+        }
         return true;
       case 'browser.open':
         if (p['visible'] == true) webviewVisible.value = true;

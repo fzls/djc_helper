@@ -46,7 +46,7 @@
 ### UI 约定
 
 - 默认浅色主题，`其他功能 → 外观 → 深色模式` 可切换并持久化到 `ui_settings.json`；`MaterialApp` 同时提供 `theme`/`darkTheme`。新增页面/控件用 `Theme.of(context).colorScheme`（如 `onSurfaceVariant`/`outline`/`dividerColor`），不要硬编码 `Colors.black54`/白/黑边框。
-- 日志页跟随主题：`util/ansi_text.dart` 的 `AnsiPalette.light/dark` 两套配色；Python 侧 `_BridgeLogHandler` 复用 PC `consoleLogFormatter`（保留 ANSI），`platform.sanitize(keep_ansi=True)` 用于日志/print，`ui.alert`/`ui.hint` 继续去 ANSI；`runtime_log.txt` 落盘去掉 ANSI。移动端日志列表默认「简洁模式」（`parseCompactLogLine` 左侧级别色条 + 正文，点击行弹详情显示带前缀原文并支持去 ANSI 复制），运行按钮行右侧「前缀:关/开」切换完整前缀；日志页**手指下拉翻看历史**触发 `host.logFullscreen`（收起 AppBar/运行按钮栏/底栏，`SafeArea(top:)` 避免压状态栏），**手指上推**恢复，仅响应手动触摸（`dragDetails != null`）且手指按下立即停自动跟随，返回键在全屏时优先退出全屏。改脱敏规则（`skey`/`p_skey`/`password`/`access_token`/`qc_k`/`cookies`）时保留 keep_ansi 场景下不吞掉重置码、且不泄漏凭据。
+- 日志页跟随主题：`util/ansi_text.dart` 的 `AnsiPalette.light/dark` 两套配色；Python 侧 `_BridgeLogHandler` 复用 PC `consoleLogFormatter`（保留 ANSI），`platform.sanitize(keep_ansi=True)` 用于日志/print，`ui.alert`/`ui.hint` 继续去 ANSI；`runtime_log.txt` 落盘去掉 ANSI。移动端日志列表默认「简洁模式」（`parseCompactLogLine` 左侧级别色条 + 正文，点击行弹详情显示带前缀原文并支持去 ANSI 复制），运行按钮行右侧「前缀:关/开」切换完整前缀；日志页 **Chrome 手势：手指往上划看内容**（`scrollDelta>0` 或底部 `OverscrollNotification`）触发 `host.logFullscreen`（收起 AppBar/运行按钮栏/底栏，`SafeArea(top:)` 避免压状态栏），**手指下拉**退出恢复；仅响应手动触摸（`dragDetails != null`）且手指按下立即停自动跟随，返回键在全屏时优先退出全屏。改脱敏规则（`skey`/`p_skey`/`password`/`access_token`/`qc_k`/`cookies`）时保留 keep_ansi 场景下不吞掉重置码、且不泄漏凭据。
 - 账号删除入口在账号详情页底部「危险操作」区（带二次确认），账号列表不直接放删除图标以免误触。配置页底部保存条含「保存配置」（仅保存）与「保存并运行」（保存后切到运行页触发运行）两个按钮；付费页「购买卡密」区只在卡密界面显示时渲染（对齐 PC `enable_card_secret` / `show_card_secret` 逻辑）；公共配置「其他」暴露 `enable_alipay_redpacket_v3`（每周红包带图提示开关）。
 - 启动后全屏 WebView 承载登录/验证，验证提示卡片放在屏幕中上部居中，不遮挡题目；不要改成阻塞运行或自动识别验证码。
 

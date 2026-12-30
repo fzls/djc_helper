@@ -830,16 +830,16 @@ class _LogListViewState extends State<_LogListView> {
             notification.dragDetails != null) ||
         (notification is OverscrollNotification &&
             notification.dragDetails != null)) {
-      // 手指下拉（看上面历史日志，scrollDelta<0）累计阈值进入全屏；手指上拉（往最新日志，>0）退出全屏
+      // Chrome 手势：手指往上划看内容（scrollDelta>0，含底部橡皮筋 overscroll>0）进全屏；手指下拉（<0）退出全屏
       final double delta = notification is ScrollUpdateNotification
           ? (notification.scrollDelta ?? 0)
           : (notification as OverscrollNotification).overscroll;
       _dragAccum += delta;
       final host = widget.host;
-      if (!host.logFullscreen.value && _dragAccum < -40) {
+      if (!host.logFullscreen.value && _dragAccum > 45) {
         host.logFullscreen.value = true;
         _dragAccum = 0;
-      } else if (host.logFullscreen.value && _dragAccum > 50) {
+      } else if (host.logFullscreen.value && _dragAccum < -40) {
         host.logFullscreen.value = false;
         _dragAccum = 0;
       }

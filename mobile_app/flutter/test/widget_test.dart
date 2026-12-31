@@ -332,4 +332,44 @@ void main() {
     expect(host.overviewCards.value.length, 1);
     host.dispose();
   });
+
+  test('sanitizeLogSecrets 脱敏票据参数且保留非敏感参数', () {
+    const raw = '收到一键登录回调: https://ssl.ptlogin2.qq.com/jump?keyindex=19'
+        '&clientuin=1054073896&clientkey=ABC123&ptkey=DEF456&u1=https%3A%2F%2Fconnect.qq.com';
+    final safe = sanitizeLogSecrets(raw);
+    expect(safe, contains('clientkey=***'));
+    expect(safe, contains('ptkey=***'));
+    expect(safe, isNot(contains('ABC123')));
+    expect(safe, isNot(contains('DEF456')));
+    expect(safe, contains('keyindex=19'));
+    expect(safe, contains('clientuin=1054073896'));
+    expect(sanitizeLogSecrets('普通文本无参数'), '普通文本无参数');
+    expect(sanitizeLogSecrets('apps_p_skey=xyz&skey=abc'), 'apps_p_skey=***&skey=***');
+  });
+
+  test('HostServer.addLog 自动脱敏日志中的票据参数', () {
+    final host = HostServer();
+    host.addLog('INFO', 'WebView URL: https://x.com/a?clientkey=secret1&p=1');
+    expect(host.logs.value.last.text, contains('clientkey=***'));
+    expect(host.logs.value.last.text, isNot(contains('secret1')));
+    host.dispose();
+  });
+
+  test('HostServer.addPrintLine 同 key 原地替换进度行', () {
+    final host = HostServer();
+    host.addPrintLine('10% [>]', key: 'cr-1');
+    host.addPrintLine('50% [>>>]', key: 'cr-1');
+    expect(host.logs.value.length, 1);
+    expect(host.logs.value.last.text, '[PRINT] 50% [>>>]');
+    expect(host.logs.value.last.lineKey, 'cr-1');
+
+    host.addPrintLine('普通输出', key: 'cr-2');
+    expect(host.logs.value.length, 2);
+    // 同 key 再次刷新：替换原位置且不新增行
+    host.addPrintLine('100% [>>>>]', key: 'cr-1');
+    expect(host.logs.value.length, 2);
+    expect(host.logs.value.first.text, '[PRINT] 100% [>>>>]');
+    expect(host.logs.value.last.text, '[PRINT] 普通输出');
+    host.dispose();
+  });
 }

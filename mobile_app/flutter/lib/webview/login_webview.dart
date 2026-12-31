@@ -108,7 +108,7 @@ class _LoginWebViewState extends State<LoginWebView> {
       },
       onUpdateVisitedHistory: (controller, url, isReload) {
         _currentUrl = url.toString();
-        widget.host.addLog('INFO', 'WebView URL: $_currentUrl');
+        widget.host.addLog('INFO', 'WebView URL: ${_shortUrl(_currentUrl)}');
       },
       onLoadStop: (controller, url) {
         if (url != null && url.toString().isNotEmpty) {
@@ -124,7 +124,7 @@ class _LoginWebViewState extends State<LoginWebView> {
         final isMainFrame = navigationAction.isForMainFrame;
         // 网页中间跳转页常用 mqqapi://forward/url 试图拉起 QQ 浏览器；WebView 已共享 CookieManager，无需拉起外部 App
         if (scheme == 'mqqapi' && uri.host == 'forward') {
-          widget.host.addLog('INFO', '忽略中间页拉起 QQ 跳转: $uri');
+          widget.host.addLog('INFO', '忽略中间页拉起 QQ 跳转: ${_shortUrl(uri.toString())}');
           return NavigationActionPolicy.CANCEL;
         }
         // 普通网页请求放行；其余自定义 scheme（wtloginmqq://、mqq://、qq:// 等）都是要拉起外部 App
@@ -139,13 +139,17 @@ class _LoginWebViewState extends State<LoginWebView> {
         };
         if (!webSchemes.contains(scheme)) {
           widget.host.addLog(
-              'INFO', '拦截外部跳转(${uri.scheme}, mainFrame=$isMainFrame): $uri');
+              'INFO',
+              '拦截外部跳转(${uri.scheme}, mainFrame=$isMainFrame): ${_shortUrl(uri.toString())}');
           // 只有主文档跳转才拉起外部 App，避免子 iframe/广告请求把用户切出登录页
           if (isMainFrame) {
             try {
               final ok =
                   await launchUrl(uri, mode: LaunchMode.externalApplication);
-              if (!ok) widget.host.addLog('WARN', '没有 App 能处理该跳转: $uri');
+              if (!ok) {
+                widget.host
+                    .addLog('WARN', '没有 App 能处理该跳转: ${_shortUrl(uri.toString())}');
+              }
             } catch (e) {
               widget.host.addLog('WARN', '拉起外部 App 失败: $e');
             }
@@ -158,7 +162,7 @@ class _LoginWebViewState extends State<LoginWebView> {
         // 只记录主文档加载失败；子资源（统计脚本/打点域名被拦截或 DNS 失败）不打 ERROR 刷屏
         if (request.isForMainFrame ?? true) {
           widget.host.addLog('ERROR',
-              'WebView 主文档加载失败: ${request.url} -> ${error.description}');
+              'WebView 主文档加载失败: ${_shortUrl(request.url.toString())} -> ${error.description}');
         }
       },
     );

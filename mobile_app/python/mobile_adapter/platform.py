@@ -6,6 +6,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import time
 from typing import Any
 
 from .bridge import call
@@ -77,9 +79,12 @@ def _emit_log(level: str, text: str, formatted: bool = False) -> None:
         pass
 
 
-def _emit_print(text: str) -> None:
+def _emit_print(text: str, key: str = "") -> None:
+    payload: dict[str, Any] = {"text": sanitize(text, keep_ansi=True)}
+    if key:
+        payload["key"] = key
     try:
-        call("runtime.print", {"text": sanitize(text, keep_ansi=True)}, timeout=10)
+        call("runtime.print", payload, timeout=10)
     except Exception:
         pass
 
@@ -124,9 +129,71 @@ class _BridgeLogHandler:
 
 
 class _BridgeStdout:
+    """把 stdout/stderr 转发到 Flutter 日志，并模拟终端对 ``\\r`` 的行内刷新语义。
+
+    根目录 `util.show_progress`（下载进度条）与 `util.wait_until`（等待倒计时）用
+    ``print("\\r...", end="")`` 反复回到行首原地刷新；以前把每个 ``\\r`` 片段都当作新行
+    emit，手机上会刷屏。现在用同一个 key 让 Flutter 原地替换日志流里的同一行，
+    并对高频刷新做 0.1s 节流。
+    """
+
+    _CR_THROTTLE_SECONDS = 0.1
+
     def __init__(self, stream: Any):
         self._stream = stream
         self._buf = ""
+        self._cr_key: str = ""
+        self._key_seq = 0
+        self._pending_cr_text = ""
+        self._last_cr_emit = 0.0
+        self._lock = threading.Lock()
+
+    def _emit_cr(self, text: str) -> None:
+        self._last_cr_emit = time.monotonic()
+        _emit_print(text, key=self._cr_key)
+
+    def _on_cr(self) -> None:
+        text = self._buf.strip()
+        self._buf = ""
+        if not text:
+            # 例如 "\r" + 一整行空格（清行）：结束当前刷新行，保留已显示的文本
+            if self._cr_key:
+                if self._pending_cr_text:
+                    self._emit_cr(self._pending_cr_text)
+                self._cr_key = ""
+                self._pending_cr_text = ""
+            return
+        if not self._cr_key:
+            self._key_seq += 1
+            self._cr_key = f"cr-{id(self)}-{self._key_seq}"
+        now = time.monotonic()
+        if self._last_cr_emit == 0.0 or now - self._last_cr_emit >= self._CR_THROTTLE_SECONDS:
+            self._pending_cr_text = ""
+            self._emit_cr(text)
+        else:
+            self._pending_cr_text = text
+
+    def _on_newline(self) -> None:
+        raw = self._buf
+        text = raw.strip()
+        self._buf = ""
+        if self._cr_key:
+            leading_spaces = len(raw) - len(raw.lstrip(" "))
+            if text and leading_spaces >= 40:
+                # 形如 print("\r" + " " * 80) 的清行之后紧跟普通输出：结束当前刷新行，普通输出新行
+                if self._pending_cr_text:
+                    self._emit_cr(self._pending_cr_text)
+                self._cr_key = ""
+                self._pending_cr_text = ""
+                _emit_print(text)
+                return
+            final_text = text or self._pending_cr_text
+            if final_text:
+                self._emit_cr(final_text)
+            self._cr_key = ""
+            self._pending_cr_text = ""
+        elif text:
+            _emit_print(text)
 
     def write(self, s: str) -> int:
         try:
@@ -134,20 +201,45 @@ class _BridgeStdout:
             self._stream.write(sanitize(s))
         except Exception:
             pass
-        # 保留 PC 的 \r 刷新语义，但对 Flutter 侧做按行/按段节流
-        self._buf += s
-        if "\n" in self._buf or "\r" in self._buf:
-            parts = re.split(r"[\r\n]+", self._buf)
-            for part in parts[:-1]:
-                if part.strip():
-                    _emit_print(part.strip())
-            self._buf = parts[-1]
+        with self._lock:
+            i = 0
+            n = len(s)
+            start = 0
+            while i < n:
+                ch = s[i]
+                if ch == "\r":
+                    if i + 1 < n and s[i + 1] == "\n":
+                        # Windows 风格的 \r\n 视为普通换行，不是行内刷新
+                        if i > start:
+                            self._buf += s[start:i]
+                        self._on_newline()
+                        start = i + 2
+                        i += 2
+                        continue
+                    if i > start:
+                        self._buf += s[start:i]
+                    self._on_cr()
+                    start = i + 1
+                elif ch == "\n":
+                    if i > start:
+                        self._buf += s[start:i]
+                    self._on_newline()
+                    start = i + 1
+                i += 1
+            if start < n:
+                self._buf += s[start:]
         return len(s)
 
     def flush(self) -> None:
-        if self._buf.strip():
-            _emit_print(self._buf.strip())
-        self._buf = ""
+        with self._lock:
+            text = self._buf.strip() or self._pending_cr_text
+            self._buf = ""
+            self._pending_cr_text = ""
+            if text:
+                if self._cr_key:
+                    self._emit_cr(text)
+                else:
+                    _emit_print(text)
         try:
             self._stream.flush()
         except Exception:

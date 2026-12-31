@@ -117,11 +117,24 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     final opener = _host.onOpenUrl;
     if (opener == null) return;
     _pendingOneKeyUrl = null;
-    _host.addLog('INFO', '收到一键登录回调: $targetUrl');
+    // 只在确实有登录流程等待回调时才打开 WebView：若用户在授权页停留很久、登录早已超时/结束后才点同意，
+    // 迟到的回调不应把 WebView 弹出来无人隐藏（会挡住运行结果界面）
+    if (!_host.loginActive.value) {
+      _host.addLog('INFO',
+          '忽略迟到的一键登录回调（当前无登录流程在等待）: ${_shortenUrl(targetUrl)}');
+      return;
+    }
+    _host.addLog('INFO', '收到一键登录回调: ${_shortenUrl(targetUrl)}');
     _host.webviewVisible.value = true;
     opener(targetUrl, '').catchError((Object e) {
       _host.addLog('WARN', '载入一键登录回调失败: $e');
     });
+  }
+
+  static String _shortenUrl(String raw) {
+    final uri = Uri.tryParse(raw);
+    if (uri == null) return raw;
+    return '${uri.scheme}://${uri.host}${uri.path}';
   }
 
   Future<void> _onAlert(String title, String text, {String? image}) async {
@@ -1098,16 +1111,59 @@ class _LogListView extends StatefulWidget {
 
 class _LogListViewState extends State<_LogListView> {
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _viewportKey = GlobalKey();
   bool _scrollScheduled = false;
   bool _stickToBottom = true;
   bool _autoScrolling = false;
   bool _userDragging = false;
   double _dragAccum = 0;
+  double? _fullscreenOldTop;
 
   @override
   void initState() {
     super.initState();
     widget.host.logClearTick.addListener(_onLogsCleared);
+    widget.host.logFullscreen.addListener(_onLogFullscreenChanged);
+  }
+
+  double? _viewportTop() {
+    final ctx = _viewportKey.currentContext;
+    if (ctx == null) return null;
+    final ro = ctx.findRenderObject();
+    if (ro is! RenderBox || !ro.attached) return null;
+    return ro.localToGlobal(Offset.zero).dy;
+  }
+
+  /// 进入/退出全屏时 AppBar 与顶部工具行会收起/恢复，列表视口随之上下平移；
+  /// 这里补偿滚动偏移，让手指所在的那一行在屏幕上保持原位（类 Chrome 全屏不跳行）。
+  void _onLogFullscreenChanged() {
+    if (!mounted || !_scrollController.hasClients) return;
+    _fullscreenOldTop = _viewportTop();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final oldTop = _fullscreenOldTop;
+      _fullscreenOldTop = null;
+      if (!mounted || oldTop == null || !_scrollController.hasClients) return;
+      // 自动跟随底部时保持贴底即可，无需保持旧位置
+      if (_stickToBottom) return;
+      final newTop = _viewportTop();
+      if (newTop == null) return;
+      final delta = oldTop - newTop;
+      if (delta.abs() < 0.5) return;
+      final pos = _scrollController.position;
+      final target =
+          (pos.pixels - delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      if ((target - pos.pixels).abs() <= 0.5) return;
+      if (_userDragging) {
+        // 手势进行中不能用 jumpTo：jumpTo 会 goIdle 取消当前 drag，导致手指没松继续滑时没反应；
+        // 直接校正像素并通知视口重绘，保留当前拖动手势继续丝滑滚动
+        // ignore: invalid_use_of_protected_member
+        pos.correctPixels(target);
+        // ignore: invalid_use_of_protected_member
+        pos.notifyListeners();
+      } else {
+        _scrollController.jumpTo(target);
+      }
+    });
   }
 
   void _onLogsCleared() {
@@ -1124,6 +1180,7 @@ class _LogListViewState extends State<_LogListView> {
   @override
   void dispose() {
     widget.host.logClearTick.removeListener(_onLogsCleared);
+    widget.host.logFullscreen.removeListener(_onLogFullscreenChanged);
     _scrollController.dispose();
     super.dispose();
   }
@@ -1369,9 +1426,12 @@ class _LogListViewState extends State<_LogListView> {
             valueListenable: widget.host.logs,
             builder: (context, items, _) {
               _scheduleScrollToBottom();
-              return NotificationListener<ScrollNotification>(
-                onNotification: _onScrollNotification,
-                child: _logList(items, ansiTheme),
+              return KeyedSubtree(
+                key: _viewportKey,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScrollNotification,
+                  child: _logList(items, ansiTheme),
+                ),
               );
             },
           ),

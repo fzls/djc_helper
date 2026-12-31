@@ -8,16 +8,28 @@ import 'package:flutter/foundation.dart';
 import 'native_bridge.dart';
 import '../util/ansi_text.dart';
 
+/// 日志文本里 URL / 键值对中的票据参数名（值会被替换成 `***`，避免 clientkey/ptkey 等明文进屏幕与落盘日志）
+final RegExp _logSecretParam = RegExp(
+  r'''\b(clientkey|ptkey|skey|p_skey|apps_p_skey|pskey|access_token|qc_k|cookies|password)=([^&\s"'\],;，；）)】]+)''',
+  caseSensitive: false,
+);
+
+String sanitizeLogSecrets(String text) {
+  if (text.isEmpty || !text.contains('=')) return text;
+  return text.replaceAllMapped(_logSecretParam, (m) => '${m.group(1)}=***');
+}
+
 /// 日志流中的一项：普通文本行、分节标题条或结构化概览卡片。
 class LogItem {
   final String type; // 'line' | 'section' | 'card'
   final String text; // line 时为日志文本；section/card 时作为占位摘要（落盘用）
+  final String lineKey; // 非空表示可被同 key 的后续 print 原地替换（\r 进度条/倒计时）
   final String cardKind;
   final String cardTitle;
   final String cardGroup; // 'before' | 'after' | ''
   final Map<String, dynamic>? cardData;
 
-  const LogItem.line(this.text)
+  const LogItem.line(this.text, {this.lineKey = ''})
       : type = 'line',
         cardKind = '',
         cardTitle = '',
@@ -27,6 +39,7 @@ class LogItem {
   LogItem.section(String title)
       : type = 'section',
         text = title,
+        lineKey = '',
         cardKind = '',
         cardTitle = title,
         cardGroup = '',
@@ -39,6 +52,7 @@ class LogItem {
     required Map<String, dynamic> data,
   })  : type = 'card',
         text = '[概览卡片] $title',
+        lineKey = '',
         cardKind = kind,
         cardTitle = title,
         cardGroup = group,
@@ -126,8 +140,27 @@ class HostServer {
   }
 
   void addLog(String level, String text, {bool raw = false}) {
-    final line = raw ? text : '[$level] $text';
+    final safeText = sanitizeLogSecrets(text);
+    final line = raw ? safeText : '[$level] $safeText';
     _appendItem(LogItem.line(line), line);
+  }
+
+  /// 支持终端式 `\r` 行内刷新：同 key 的打印行在日志流中原地替换文本（进度条/倒计时不刷屏）；
+  /// 首次出现时按普通行追加并落盘第一版，后续替换只更新内存界面。
+  void addPrintLine(String text, {required String key}) {
+    final safeText = sanitizeLogSecrets(text);
+    if (key.isNotEmpty) {
+      for (var i = _logBuffer.length - 1; i >= 0; i--) {
+        final item = _logBuffer[i];
+        if (item.type == 'line' && item.lineKey == key) {
+          _logBuffer[i] = LogItem.line('[PRINT] $safeText', lineKey: key);
+          logs.value = List<LogItem>.from(_logBuffer);
+          return;
+        }
+      }
+    }
+    final line = '[PRINT] $safeText';
+    _appendItem(LogItem.line(line, lineKey: key), line);
   }
 
   /// Flutter 侧（如运行结果）直接追加一张结构化卡片到日志流与「概览(N)」汇总
@@ -182,7 +215,13 @@ class HostServer {
             raw: p['formatted'] == true);
         return true;
       case 'runtime.print':
-        addLog('PRINT', p['text'] as String? ?? '');
+        final text = p['text'] as String? ?? '';
+        final key = p['key'] as String? ?? '';
+        if (key.isEmpty) {
+          addLog('PRINT', text);
+        } else {
+          addPrintLine(text, key: key);
+        }
         return true;
       case 'ui.alert':
         // 仅入队展示，不等待用户关闭：后台/定时运行时若无人点“知道了”，阻塞会卡住整个活动线程
@@ -200,6 +239,10 @@ class HostServer {
       case 'ui.loginContext':
         final active = p['active'] == true;
         loginActive.value = active;
+        if (!active) {
+          // 登录流程整体结束：确保残留的登录 WebView 一起隐藏，避免结束后还停在登录页挡住运行结果
+          webviewVisible.value = false;
+        }
         if (active) {
           final account = p['account'] as String? ?? '';
           final scene = p['scene'] as String? ?? '';

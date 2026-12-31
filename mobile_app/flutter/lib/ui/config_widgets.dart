@@ -376,6 +376,10 @@ class _ConfigTextFieldState extends State<ConfigTextField> {
         helperMaxLines: 5,
         hintText: widget.placeholder,
         hintMaxLines: widget.multiline ? 4 : 2,
+        hintStyle: TextStyle(
+          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
+          fontWeight: FontWeight.normal,
+        ),
         // 有 placeholder 时让标签始终浮在边框上沿，空值时输入区就能看到灰色占位文本
         floatingLabelBehavior: (widget.placeholder ?? '').isEmpty
             ? null

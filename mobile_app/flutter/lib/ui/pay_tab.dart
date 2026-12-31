@@ -391,6 +391,10 @@ class _PayTabState extends State<PayTab> {
           helperMaxLines: 4,
           hintText: placeholder,
           hintMaxLines: 2,
+          hintStyle: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.38),
+            fontWeight: FontWeight.normal,
+          ),
           floatingLabelBehavior: (placeholder ?? '').isEmpty
               ? null
               : FloatingLabelBehavior.always,

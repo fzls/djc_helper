@@ -305,6 +305,9 @@ class ConfigTextField extends StatefulWidget {
   final String value;
   final ValueChanged<String> onChanged;
   final String? helper;
+
+  /// 对应 PC 的 placeholder：仅当输入框为空时以灰色占位文本显示，已填写后隐藏
+  final String? placeholder;
   final bool obscure;
   final bool multiline;
   final bool digitsOnly;
@@ -318,6 +321,7 @@ class ConfigTextField extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.helper,
+    this.placeholder,
     this.obscure = false,
     this.multiline = false,
     this.digitsOnly = false,
@@ -370,6 +374,12 @@ class _ConfigTextFieldState extends State<ConfigTextField> {
         labelText: widget.label.isEmpty ? null : widget.label,
         helperText: widget.helper,
         helperMaxLines: 5,
+        hintText: widget.placeholder,
+        hintMaxLines: widget.multiline ? 4 : 2,
+        // 有 placeholder 时让标签始终浮在边框上沿，空值时输入区就能看到灰色占位文本
+        floatingLabelBehavior: (widget.placeholder ?? '').isEmpty
+            ? null
+            : FloatingLabelBehavior.always,
         border: const OutlineInputBorder(),
         isDense: true,
         suffixIcon: widget.obscure
@@ -710,7 +720,7 @@ class _RoleSelectorWidgetState extends State<RoleSelectorWidget> {
           label: '${widget.ctx}角色ID',
           value: widget.roleId,
           digitsOnly: true,
-          helper: '角色ID（不是角色名称），形如 1282822，可点击下面按钮查询后选择',
+          placeholder: '角色ID（不是角色名称），形如 1282822，可点击下面按钮查询后选择',
           onChanged: widget.onRoleIdChanged,
         ),
         Padding(

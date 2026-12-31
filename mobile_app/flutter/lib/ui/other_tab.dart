@@ -621,19 +621,38 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     return ListView(
       padding: const EdgeInsets.only(top: 6, bottom: 24),
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
-          child: Text('外观',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        ),
         ValueListenableBuilder<ThemeMode>(
           valueListenable: AppSettings.themeMode,
-          builder: (context, mode, _) => SwitchListTile(
-            secondary: const Icon(Icons.brightness_6_outlined),
-            title: const Text('深色模式'),
-            subtitle: const Text('默认关闭，使用浅色（光亮）模式；仅保存在本机，不影响配置文件'),
-            value: mode == ThemeMode.dark,
-            onChanged: (v) => AppSettings.setDarkMode(v),
+          builder: (context, mode, _) => Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+            child: Row(
+              children: [
+                Icon(Icons.brightness_6_outlined,
+                    size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('外观',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 14)),
+                      Text('仅保存在本机，不影响配置文件',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 12,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+                _ThemeModeSelector(
+                  value: mode,
+                  onChanged: (m) => AppSettings.setThemeMode(m),
+                ),
+              ],
+            ),
           ),
         ),
         const Divider(),
@@ -951,6 +970,58 @@ class _NoticeDialogState extends State<_NoticeDialog> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 外观三档分段胶囊：跟随系统 / 浅色 / 深色（横向连体椭圆，选中项填充主题色）。
+class _ThemeModeSelector extends StatelessWidget {
+  final ThemeMode value;
+  final ValueChanged<ThemeMode> onChanged;
+
+  const _ThemeModeSelector({required this.value, required this.onChanged});
+
+  static const List<(ThemeMode, String)> _options = [
+    (ThemeMode.system, '跟随系统'),
+    (ThemeMode.light, '浅色'),
+    (ThemeMode.dark, '深色'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: cs.outlineVariant),
+        color: cs.secondaryContainer.withValues(alpha: 0.35),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (mode, label) in _options)
+            Material(
+              color: value == mode ? cs.primary : Colors.transparent,
+              child: InkWell(
+                onTap: () => onChanged(mode),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight:
+                          value == mode ? FontWeight.bold : FontWeight.normal,
+                      color: value == mode ? cs.onPrimary : cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

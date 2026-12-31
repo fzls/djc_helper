@@ -374,6 +374,7 @@ class _PayTabState extends State<PayTab> {
     TextEditingController controller,
     String label, {
     String? helper,
+    String? placeholder,
     bool digitsOnly = false,
     bool obscure = false,
   }) {
@@ -388,6 +389,11 @@ class _PayTabState extends State<PayTab> {
           labelText: label,
           helperText: helper,
           helperMaxLines: 4,
+          hintText: placeholder,
+          hintMaxLines: 2,
+          floatingLabelBehavior: (placeholder ?? '').isEmpty
+              ? null
+              : FloatingLabelBehavior.always,
           border: const OutlineInputBorder(),
           isDense: true,
           suffixIcon: obscure
@@ -410,25 +416,25 @@ class _PayTabState extends State<PayTab> {
           _field(
             _cardCtrl,
             '卡号',
-            helper: '填入在卡密网站付款后得到的卡号，形如 auto_update-20210313133230-00001',
+            placeholder: '填入在卡密网站付款后得到的卡号，形如 auto_update-20210313133230-00001',
           ),
           _field(
             _secretCtrl,
             '卡密',
             obscure: true,
-            helper: '填入在卡密网站付款后得到的密码，形如 BF8h0y1Zcb8ukY6rsn5YFhkh0Nbe9hit',
+            placeholder: '填入在卡密网站付款后得到的密码，形如 BF8h0y1Zcb8ukY6rsn5YFhkh0Nbe9hit',
           ),
-          _field(_qqCardCtrl, '主QQ', helper: '形如 1234567', digitsOnly: true),
+          _field(_qqCardCtrl, '主QQ', placeholder: '形如 1234567', digitsOnly: true),
           _field(
             _gameQqsCardCtrl,
             '其他要使用的QQ（新增）',
-            helper: '最多5个，使用英文逗号分隔，形如 123,456,789,12,13',
+            placeholder: '最多5个，使用英文逗号分隔，形如 123,456,789,12,13',
           ),
           if (_enableRecommendReward)
             _field(
               _recommenderCardCtrl,
               '推荐人QQ（若有可填写）',
-              helper: '完成首次购买按月付费时，推荐人将会获得一个月的小助手使用时长作为奖励',
+              placeholder: '完成首次购买按月付费时，推荐人将会获得一个月的小助手使用时长作为奖励',
               digitsOnly: true,
             ),
           Padding(
@@ -452,17 +458,17 @@ class _PayTabState extends State<PayTab> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _field(_qqDirectCtrl, '主QQ', helper: '形如 1234567', digitsOnly: true),
+          _field(_qqDirectCtrl, '主QQ', placeholder: '形如 1234567', digitsOnly: true),
           _field(
             _gameQqsDirectCtrl,
             '其他要使用的QQ（新增）',
-            helper: '最多5个，使用英文逗号分隔，形如 123,456,789,12,13',
+            placeholder: '最多5个，使用英文逗号分隔，形如 123,456,789,12,13',
           ),
           if (_enableRecommendReward)
             _field(
               _recommenderDirectCtrl,
               '推荐人QQ（若有可填写）',
-              helper: '完成首次购买按月付费时，推荐人将会获得一个月的小助手使用时长作为奖励',
+              placeholder: '完成首次购买按月付费时，推荐人将会获得一个月的小助手使用时长作为奖励',
               digitsOnly: true,
             ),
           const Divider(),

@@ -3,7 +3,9 @@ import 'package:djc_helper_mobile/bridge/python_runtime.dart';
 import 'package:djc_helper_mobile/ui/center_toast.dart';
 import 'package:djc_helper_mobile/ui/config_page.dart';
 import 'package:djc_helper_mobile/ui/config_widgets.dart';
+import 'package:djc_helper_mobile/ui/other_tab.dart';
 import 'package:djc_helper_mobile/ui/save_run_bottom_bar.dart';
+import 'package:djc_helper_mobile/util/app_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -371,5 +373,66 @@ void main() {
     expect(host.logs.value.first.text, '[PRINT] 100% [>>>>]');
     expect(host.logs.value.last.text, '[PRINT] 普通输出');
     host.dispose();
+  });
+
+  testWidgets('ConfigTextField 的 placeholder 仅空值时显示', (tester) async {
+    var value = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) => ConfigTextField(
+              label: '主QQ',
+              value: value,
+              placeholder: '形如 1234567',
+              onChanged: (v) => setState(() => value = v),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final hintFinder = find.text('形如 1234567');
+    expect(hintFinder, findsOneWidget);
+    final tf = tester.widget<TextField>(find.byType(TextField));
+    expect(tf.decoration?.floatingLabelBehavior, FloatingLabelBehavior.always);
+    double hintOpacity() => tester
+        .widget<AnimatedOpacity>(find
+            .ancestor(of: hintFinder, matching: find.byType(AnimatedOpacity))
+            .first)
+        .opacity;
+    expect(hintOpacity(), 1.0);
+
+    await tester.enterText(find.byType(TextField), '1054073896');
+    await tester.pumpAndSettle();
+    // 已填写后 placeholder 隐藏（InputDecorator 以透明度 0 隐藏 hint）
+    expect(hintOpacity(), 0.0);
+  });
+
+  testWidgets('外观三档分段胶囊默认跟随系统并可切换', (tester) async {
+    AppSettings.themeMode.value = ThemeMode.system;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: OtherTab(runtime: _FakePythonRuntime(), meta: const {}),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('跟随系统'), findsOneWidget);
+    expect(find.text('浅色'), findsOneWidget);
+    expect(find.text('深色'), findsOneWidget);
+    expect(AppSettings.themeMode.value, ThemeMode.system);
+
+    await tester.tap(find.text('深色'));
+    await tester.pump();
+    expect(AppSettings.themeMode.value, ThemeMode.dark);
+    await tester.tap(find.text('浅色'));
+    await tester.pump();
+    expect(AppSettings.themeMode.value, ThemeMode.light);
+    await tester.pump(const Duration(milliseconds: 100));
+    AppSettings.themeMode.value = ThemeMode.system;
   });
 }

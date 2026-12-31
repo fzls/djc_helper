@@ -130,7 +130,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             ConfigTextField(
               label: '账号名称',
               value: '${_account['name'] ?? ''}',
-              helper: '账号名称，仅用于区分不同账号，请确保不同账号名称不一样',
+              placeholder: '账号名称，仅用于区分不同账号，请确保不同账号名称不一样',
               onChanged: (v) => _account['name'] = v,
             ),
             ConfigDropdownField<String>(
@@ -357,7 +357,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           ConfigTextField(
             label: '助手生日活动链接',
             value: _helperUrl,
-            helper: '填入助手生日活动链接，点击右侧按钮即可自动解析下面四个参数',
+            placeholder: '填入助手生日活动链接，点击右侧按钮即可自动解析下面四个参数',
             onChanged: (v) => _helperUrl = v,
             action: TextButton(
               onPressed: _parseHelperUrl,
@@ -378,25 +378,25 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
           ConfigTextField(
             label: '社区ID(userId)',
             value: '${info['userId'] ?? ''}',
-            helper: 'dnf助手->我的->编辑->社区ID',
+            placeholder: 'dnf助手->我的->编辑->社区ID',
             onChanged: (v) => info['userId'] = v,
           ),
           ConfigTextField(
             label: '昵称(nickname)',
             value: '${info['nickName'] ?? ''}',
-            helper: 'dnf助手->我的->编辑->昵称',
+            placeholder: 'dnf助手->我的->编辑->昵称',
             onChanged: (v) => info['nickName'] = v,
           ),
           ConfigTextField(
             label: '登陆票据(token)',
             value: '${info['token'] ?? ''}',
-            helper: '形如 sSfsEtDH，抓包或分享链接可得',
+            placeholder: '形如 sSfsEtDH，抓包或分享链接可得',
             onChanged: (v) => info['token'] = v,
           ),
           ConfigTextField(
             label: '唯一角色ID(uniqueRoleId)',
             value: '${info['uniqueRoleId'] ?? ''}',
-            helper: '形如 3482436497，抓包或分享链接可得',
+            placeholder: '形如 3482436497，抓包或分享链接可得',
             onChanged: (v) => info['uniqueRoleId'] = v,
           ),
           const Divider(),
@@ -517,7 +517,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             label: 'dnf论坛cookie',
             value: '${_account['dnf_bbs_cookie'] ?? ''}',
             multiline: true,
-            helper: '请填写论坛请求的完整cookie串',
+            placeholder: '请填写论坛请求的完整cookie串',
             onChanged: (v) => _account['dnf_bbs_cookie'] = v,
             action: TextButton(
               onPressed: () =>
@@ -529,7 +529,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             label: 'colg cookie',
             value: '${_account['colg_cookie'] ?? ''}',
             multiline: true,
-            helper: '请填写论坛请求的完整cookie串',
+            placeholder: '请填写论坛请求的完整cookie串',
             onChanged: (v) => _account['colg_cookie'] = v,
             action: TextButton(
               onPressed: () =>
@@ -571,7 +571,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               label: name,
               value: bytesToHexStr(op['encrypted_raw_http_body']),
               multiline: true,
-              helper: '抓包获取的加密http请求体，形如 0x58, 0x59, 0x01, 0x00, 0x00',
+              placeholder: '抓包获取的加密http请求体，形如 0x58, 0x59, 0x01, 0x00, 0x00',
               onChanged: (v) {
                 final bytes = hexStrToBytesOrNull(v);
                 if (bytes != null) op['encrypted_raw_http_body'] = bytes;

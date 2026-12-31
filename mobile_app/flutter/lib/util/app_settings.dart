@@ -6,9 +6,9 @@ import 'package:path_provider/path_provider.dart';
 
 /// 本机 UI 偏好（不写入 config.toml，避免影响 PC 配置导入/导出）。
 class AppSettings {
-  /// 默认使用浅色（亮色）模式；深色模式只保存在本机设置文件里。
+  /// 默认跟随系统；可选浅色 / 深色，只保存在本机设置文件里。
   static final ValueNotifier<ThemeMode> themeMode =
-      ValueNotifier<ThemeMode>(ThemeMode.light);
+      ValueNotifier<ThemeMode>(ThemeMode.system);
 
   static Future<File> _settingsFile() async {
     final dir = Platform.isIOS
@@ -45,10 +45,13 @@ class AppSettings {
   static Future<void> load() async {
     try {
       final raw = await _readMap();
-      if (raw['theme'] == 'dark') {
+      final theme = raw['theme'];
+      if (theme == 'dark') {
         themeMode.value = ThemeMode.dark;
-      } else if (raw['theme'] == 'light') {
+      } else if (theme == 'light') {
         themeMode.value = ThemeMode.light;
+      } else {
+        themeMode.value = ThemeMode.system;
       }
       mobileOneKeyLogin.value = raw['mobile_one_key_login_enabled'] != false;
     } catch (_) {
@@ -56,9 +59,16 @@ class AppSettings {
     }
   }
 
+  static Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode.value = mode;
+    final value = mode == ThemeMode.dark
+        ? 'dark'
+        : (mode == ThemeMode.light ? 'light' : 'system');
+    await _mergeSave({'theme': value});
+  }
+
   static Future<void> setDarkMode(bool dark) async {
-    themeMode.value = dark ? ThemeMode.dark : ThemeMode.light;
-    await _mergeSave({'theme': dark ? 'dark' : 'light'});
+    await setThemeMode(dark ? ThemeMode.dark : ThemeMode.light);
   }
 
   static Future<void> setMobileOneKeyLogin(bool enabled) async {

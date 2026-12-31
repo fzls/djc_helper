@@ -381,6 +381,8 @@ class QQLogin:
         self._hint("请在手机 QQ 中确认授权登录（完成后自动回到本 App；若跳到浏览器请返回本应用，30 秒未完成将回退）")
         self._emit_login_context(True, login_mode, auto=False, mode_desc="等待QQ授权", notify=False)
         one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
+        stuck_since = 0.0
+        reloaded = False
         try:
             while time.time() < one_key_deadline:
                 _raise_if_stopped()
@@ -389,6 +391,24 @@ class QQLogin:
                     lr.uin = ck.get("uin", "")
                     lr.skey = ck["skey"]
                     break
+                # 兜底：免确认/手动同意后 jump→check_sig 已建立 QQ 登录态，但 WebView 可能停在
+                # QQ 互联官网首页（connect.qq.com/，用户看到的是官网营销页），OAuth authorize
+                # 不会自动继续 → 重新打开授权登录页，QQ 登录态会自动续跳完成授权
+                cur = ""
+                try:
+                    cur = str(browser.current_url or "")
+                except Exception:  # noqa: BLE001
+                    cur = ""
+                if self._stuck_on_connect_home(cur):
+                    stuck_since = stuck_since or time.time()
+                    if not reloaded and time.time() - stuck_since >= 3.0:
+                        reloaded = True
+                        target = getattr(browser, "last_open_url", "") or ""
+                        if target:
+                            self._log("检测到停在 QQ 互联首页，自动返回授权登录页继续…")
+                            browser.open(target)
+                else:
+                    stuck_since = 0.0
                 time.sleep(1.0)
         except Exception:
             # 停止/异常时 QQ 授权页可能还留在前台，先切回本 App 再交给上层处理
@@ -401,12 +421,32 @@ class QQLogin:
                 return LoginResult()
         if lr.skey:
             self._log(f"一键授权成功拿到票据（uin 尾号 {lr.uin[-4:]}）")
+            # 心悦等 OAuth 场景：skey 已建立但 WebView 可能仍停在 QQ 互联官网首页，
+            # authorize 不会自动继续（qc code 拿不到，上层会一直轮询）→ 顺手续跳一次
+            try:
+                cur = str(browser.current_url or "")
+                if self._stuck_on_connect_home(cur):
+                    target = getattr(browser, "last_open_url", "") or ""
+                    if target:
+                        self._log("登录态已就绪，自动返回授权页完成 OAuth 授权…")
+                        browser.open(target)
+            except Exception:  # noqa: BLE001
+                pass
         else:
             self._log("一键授权等待超时未拿到票据")
             # 超时后手机 QQ 的授权页（QuickLoginAuthorityActivity）仍在最前台，
             # 若此时回退账密登录，用户会一直看到「同意」页以为卡死；主动把本 App 任务切回前台。
             self._bring_app_to_front()
         return lr
+
+    @staticmethod
+    def _stuck_on_connect_home(url: str) -> bool:
+        """WebView 是否停在 QQ 互联官网首页（根路径，非 OAuth authorize/回调页）。"""
+        if not url.startswith(("https://connect.qq.com", "http://connect.qq.com")):
+            return False
+        from urllib.parse import urlparse
+
+        return urlparse(url).path in ("", "/")
 
     def _bring_app_to_front(self) -> None:
         """把本 App 任务切回前台（用于一键授权超时/失败后收起仍停留在前台的手机 QQ 授权页）。"""

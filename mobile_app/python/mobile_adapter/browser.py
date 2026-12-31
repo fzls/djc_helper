@@ -46,6 +46,8 @@ class MobileBrowser:
     def __init__(self, user_agent: str = ""):
         self._user_agent = user_agent
         self._current_url = ""
+        # 最近一次通过 open() 打开的 URL（授权页自动续跳兜底用）
+        self.last_open_url = ""
 
     @property
     def current_url(self) -> str:
@@ -54,6 +56,7 @@ class MobileBrowser:
     def open(self, url: str, user_agent: str = "", visible: bool | None = None) -> None:
         ua = user_agent or self._user_agent
         self._current_url = url
+        self.last_open_url = url
         params: dict[str, Any] = {"url": url, "userAgent": ua}
         if visible is not None:
             params["visible"] = visible

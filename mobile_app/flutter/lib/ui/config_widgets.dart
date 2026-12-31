@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +7,41 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 typedef JsonMap = Map<String, dynamic>;
+
+/// 递归比较两份 JSON 配置，返回差异路径集合（如 `common.http_timeout` / `account_configs.0.name`）
+Set<String> diffJsonPaths(dynamic a, dynamic b) {
+  final out = <String>{};
+  _diffJson(a, b, '', out);
+  return out;
+}
+
+void _diffJson(dynamic a, dynamic b, String prefix, Set<String> out) {
+  if (a is Map && b is Map) {
+    final keys = <String>{
+      for (final k in a.keys) '$k',
+      for (final k in b.keys) '$k',
+    };
+    for (final k in keys) {
+      final path = prefix.isEmpty ? k : '$prefix.$k';
+      if (!a.containsKey(k) || !b.containsKey(k)) {
+        out.add(path);
+      } else {
+        _diffJson(a[k], b[k], path, out);
+      }
+    }
+  } else if (a is List && b is List) {
+    if (a.length != b.length) {
+      out.add(prefix);
+    } else {
+      for (var i = 0; i < a.length; i++) {
+        _diffJson(a[i], b[i], '$prefix.$i', out);
+      }
+    }
+  } else if (a.toString() != b.toString()) {
+    // 仅比较标量；用 JSON 化避免 int 1 与 double 1.0 误判（toString 均为 1.0 对 1 会不同）
+    if (jsonEncode(a) != jsonEncode(b)) out.add(prefix);
+  }
+}
 
 JsonMap ensureMap(JsonMap parent, String key) {
   final existing = parent[key];
@@ -274,12 +310,27 @@ class SectionCard extends StatelessWidget {
   final Widget child;
   final bool initiallyExpanded;
 
+  /// 该区块内有已修改但未保存的配置：标题旁显示红点
+  final bool dirty;
+
   const SectionCard({
     super.key,
     required this.title,
     required this.child,
     this.initiallyExpanded = false,
+    this.dirty = false,
   });
+
+  static Widget dirtyDot(BuildContext context, {double size = 8}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.error,
+        shape: BoxShape.circle,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -289,7 +340,20 @@ class SectionCard extends StatelessWidget {
       child: Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
-          title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+          title: Row(
+            children: [
+              if (dirty)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: dirtyDot(context),
+                ),
+              Expanded(
+                child: Text(title,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 15)),
+              ),
+            ],
+          ),
           initiallyExpanded: initiallyExpanded,
           tilePadding: const EdgeInsets.symmetric(horizontal: 14),
           childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
@@ -308,6 +372,9 @@ class ConfigTextField extends StatefulWidget {
 
   /// 对应 PC 的 placeholder：仅当输入框为空时以灰色占位文本显示，已填写后隐藏
   final String? placeholder;
+
+  /// 字段已修改未保存：标签与边框用主题色高亮
+  final bool dirty;
   final bool obscure;
   final bool multiline;
   final bool digitsOnly;
@@ -322,6 +389,7 @@ class ConfigTextField extends StatefulWidget {
     required this.onChanged,
     this.helper,
     this.placeholder,
+    this.dirty = false,
     this.obscure = false,
     this.multiline = false,
     this.digitsOnly = false,
@@ -372,6 +440,11 @@ class _ConfigTextFieldState extends State<ConfigTextField> {
       onChanged: widget.onChanged,
       decoration: InputDecoration(
         labelText: widget.label.isEmpty ? null : widget.label,
+        labelStyle: widget.dirty
+            ? TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontWeight: FontWeight.bold)
+            : null,
         helperText: widget.helper,
         helperMaxLines: 5,
         hintText: widget.placeholder,
@@ -384,7 +457,16 @@ class _ConfigTextFieldState extends State<ConfigTextField> {
         floatingLabelBehavior: (widget.placeholder ?? '').isEmpty
             ? null
             : FloatingLabelBehavior.always,
-        border: const OutlineInputBorder(),
+        border: widget.dirty
+            ? OutlineInputBorder(
+                borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.primary, width: 1.4))
+            : const OutlineInputBorder(),
+        enabledBorder: widget.dirty
+            ? OutlineInputBorder(
+                borderSide: BorderSide(
+                    color: Theme.of(context).colorScheme.primary, width: 1.4))
+            : null,
         isDense: true,
         suffixIcon: widget.obscure
             ? IconButton(
@@ -503,6 +585,7 @@ class ConfigNumberRow extends StatelessWidget {
   final num? min;
   final num? max;
   final bool isInt;
+  final bool dirty;
 
   const ConfigNumberRow({
     super.key,
@@ -512,15 +595,28 @@ class ConfigNumberRow extends StatelessWidget {
     this.min = 0,
     this.max,
     this.isInt = true,
+    this.dirty = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Row(
         children: [
-          Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+          if (dirty)
+            Padding(
+              padding: const EdgeInsets.only(right: 5),
+              child: SectionCard.dirtyDot(context, size: 7),
+            ),
+          Expanded(
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 13,
+                    color: dirty ? cs.primary : null,
+                    fontWeight: dirty ? FontWeight.bold : null)),
+          ),
           SizedBox(
             width: 92,
             child: ConfigNumberField(
@@ -543,6 +639,7 @@ class ConfigSwitchTile extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool enabled;
+  final bool dirty;
 
   const ConfigSwitchTile({
     super.key,
@@ -551,14 +648,31 @@ class ConfigSwitchTile extends StatelessWidget {
     required this.onChanged,
     this.subtitle,
     this.enabled = true,
+    this.dirty = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     return SwitchListTile(
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-      title: Text(label, style: const TextStyle(fontSize: 14)),
+      title: Row(
+        children: [
+          if (dirty)
+            Padding(
+              padding: const EdgeInsets.only(right: 5),
+              child: SectionCard.dirtyDot(context, size: 7),
+            ),
+          Expanded(
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 14,
+                    color: dirty ? cs.primary : null,
+                    fontWeight: dirty ? FontWeight.bold : null)),
+          ),
+        ],
+      ),
       subtitle: subtitle == null
           ? null
           : Text(
@@ -577,6 +691,7 @@ class ConfigDropdownField<T> extends StatelessWidget {
   final List<DropdownMenuItem<T>> items;
   final ValueChanged<T?> onChanged;
   final String? helper;
+  final bool dirty;
 
   const ConfigDropdownField({
     super.key,
@@ -585,19 +700,31 @@ class ConfigDropdownField<T> extends StatelessWidget {
     required this.items,
     required this.onChanged,
     this.helper,
+    this.dirty = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final hasValue = value != null && items.any((item) => item.value == value);
+    final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
+          labelStyle: dirty
+              ? TextStyle(color: cs.primary, fontWeight: FontWeight.bold)
+              : null,
           helperText: helper,
           helperMaxLines: 4,
-          border: const OutlineInputBorder(),
+          border: dirty
+              ? OutlineInputBorder(
+                  borderSide: BorderSide(color: cs.primary, width: 1.4))
+              : const OutlineInputBorder(),
+          enabledBorder: dirty
+              ? OutlineInputBorder(
+                  borderSide: BorderSide(color: cs.primary, width: 1.4))
+              : null,
           isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
         ),
@@ -764,6 +891,200 @@ class _RoleSelectorWidgetState extends State<RoleSelectorWidget> {
           ),
         if (_message != null) InfoNote(_message!, color: Colors.redAccent),
       ],
+    );
+  }
+}
+
+
+/// 在 [StickyScrollView] 内使用的可折叠区块（带吸顶标题）。
+class StickySectionCard extends StatelessWidget {
+  final String title;
+  final Widget child;
+  final bool initiallyExpanded;
+  final bool dirty;
+
+  const StickySectionCard({
+    super.key,
+    required this.title,
+    required this.child,
+    this.initiallyExpanded = false,
+    this.dirty = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    throw UnsupportedError('StickySectionCard 只能作为 StickyScrollView 的直接子项使用');
+  }
+}
+
+/// 带吸顶折叠标题的滚动容器（公共配置 / 账号详情等长表单）：
+/// [StickySectionCard] 孩子渲染成「pinned 标题 + 内容」的 SliverMainAxisGroup，
+/// 展开后滚动时标题固定在顶部直到该块内容滚完（类 Excel 冻结行）；其余孩子按普通项渲染。
+class StickyScrollView extends StatefulWidget {
+  final List<Widget> children;
+  final EdgeInsets padding;
+
+  const StickyScrollView({
+    super.key,
+    required this.children,
+    this.padding = const EdgeInsets.only(top: 4, bottom: 24),
+  });
+
+  @override
+  State<StickyScrollView> createState() => _StickyScrollViewState();
+}
+
+class _StickyScrollViewState extends State<StickyScrollView> {
+  final Map<String, bool> _expanded = {};
+
+  @override
+  Widget build(BuildContext context) {
+    final slivers = <Widget>[
+      SliverToBoxAdapter(child: SizedBox(height: widget.padding.top)),
+    ];
+    for (final child in widget.children) {
+      if (child is StickySectionCard) {
+        final section = child;
+        final expanded = _expanded[section.title] ?? section.initiallyExpanded;
+        slivers.add(SliverMainAxisGroup(
+          slivers: [
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: _StickySectionHeaderDelegate(
+                height: 48,
+                child: _StickySectionHeader(
+                  title: section.title,
+                  dirty: section.dirty,
+                  expanded: expanded,
+                  onTap: () => setState(() {
+                    _expanded[section.title] = !expanded;
+                  }),
+                ),
+              ),
+            ),
+            if (expanded)
+              SliverToBoxAdapter(
+                child: _StickySectionBody(child: section.child),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: 4)),
+          ],
+        ));
+      } else {
+        slivers.add(SliverToBoxAdapter(child: child));
+      }
+    }
+    slivers
+        .add(SliverToBoxAdapter(child: SizedBox(height: widget.padding.bottom)));
+    return CustomScrollView(slivers: slivers);
+  }
+}
+
+class _StickySectionHeaderDelegate extends SliverPersistentHeaderDelegate {
+  final double height;
+  final Widget child;
+
+  const _StickySectionHeaderDelegate({required this.height, required this.child});
+
+  @override
+  double get minExtent => height;
+
+  @override
+  double get maxExtent => height;
+
+  @override
+  Widget build(
+      BuildContext context, double shrinkOffset, bool overlapsContent) {
+    return child;
+  }
+
+  @override
+  bool shouldRebuild(covariant _StickySectionHeaderDelegate oldDelegate) =>
+      oldDelegate.height != height || oldDelegate.child != child;
+}
+
+class _StickySectionHeader extends StatelessWidget {
+  final String title;
+  final bool dirty;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  const _StickySectionHeader({
+    required this.title,
+    required this.dirty,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      color: cs.surface,
+      padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+      child: Material(
+        color: cs.surface,
+        elevation: expanded ? 1 : 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 40,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  if (dirty)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SectionCard.dirtyDot(context, size: 8),
+                    ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15),
+                    ),
+                  ),
+                  Icon(expanded ? Icons.expand_less : Icons.expand_more,
+                      color: cs.onSurfaceVariant),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StickySectionBody extends StatelessWidget {
+  final Widget child;
+
+  const _StickySectionBody({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 2),
+      child: Material(
+        color: cs.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(10)),
+          side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.7)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+          child: child,
+        ),
+      ),
     );
   }
 }

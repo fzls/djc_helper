@@ -98,6 +98,7 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "openBackgroundSettings" -> result.success(openBackgroundSettings())
+                "moveTaskToBack" -> result.success(moveTaskToBack(true))
                 "openNotificationSettings" -> result.success(openNotificationSettings())
                 "openBatteryOptimizationSettings" -> result.success(openBatteryOptimizationSettings())
                 "canInstallPackages" -> result.success(canInstallPackages())

@@ -93,8 +93,8 @@ class HostServer {
   /// 当前是否有登录流程正在进行（用于「隐藏到后台」后显示回到登录页入口）
   final ValueNotifier<bool> loginActive = ValueNotifier<bool>(false);
 
-  /// 日志页手动下拉翻看日志时进入的全屏阅读模式（收起 AppBar、运行按钮栏与底部 Tab）
-  final ValueNotifier<bool> logFullscreen = ValueNotifier<bool>(false);
+  /// Chrome 式滚动隐藏：任意页面手动上滑超过阈值时收起顶部标题栏与底部操作条/底部 Tab（下拉恢复）
+  final ValueNotifier<bool> chromeHidden = ValueNotifier<bool>(false);
 
   /// 当前登录的「【账号】场景 · 方式」短标签（登录页顶栏左侧常驻显示）
   final ValueNotifier<String> loginContextLabel = ValueNotifier<String>('');

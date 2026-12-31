@@ -375,6 +375,100 @@ void main() {
     host.dispose();
   });
 
+  testWidgets('ConfigPage 修改配置后显示未保存提示并可放弃修改', (tester) async {
+    final runtime = _FakePythonRuntime();
+    runtime.rawConfig['common'] = <String, dynamic>{
+      'try_auto_bind_new_activity': false,
+    };
+    final dirtyNotifier = ValueNotifier<bool>(false);
+    await tester.pumpWidget(
+      _wrap(ConfigPage(runtime: runtime, dirtyNotifier: dirtyNotifier)),
+    );
+    await tester.pumpAndSettle();
+    expect(dirtyNotifier.value, isFalse);
+    expect(find.text('有未保存的配置修改'), findsNothing);
+
+    // 切到公共配置并展开「角色绑定与同步」折叠块
+    await tester.tap(find.text('公共配置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('角色绑定与同步'));
+    await tester.pumpAndSettle();
+    // 切换开关产生未保存修改
+    await tester.tap(find.text('尝试自动绑定新活动'));
+    await tester.pumpAndSettle();
+
+    expect(dirtyNotifier.value, isTrue);
+    expect(find.text('有未保存的配置修改'), findsOneWidget);
+    final common = runtime.rawConfig['common'] as Map<String, dynamic>;
+    expect(common['try_auto_bind_new_activity'], isTrue);
+
+    // 点击放弃修改并确认
+    await tester.tap(find.text('放弃修改').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '放弃修改'));
+    await tester.pumpAndSettle();
+
+    expect(dirtyNotifier.value, isFalse);
+    expect(find.text('有未保存的配置修改'), findsNothing);
+    final sw = tester.widget<SwitchListTile>(
+        find.widgetWithText(SwitchListTile, '尝试自动绑定新活动'));
+    expect(sw.value, isFalse);
+    await tester.pump(const Duration(seconds: 2));
+    dirtyNotifier.dispose();
+  });
+
+  testWidgets('SaveRunBottomBar dirty 时显示放弃修改提示条', (tester) async {
+    var discard = 0;
+    await tester.pumpWidget(
+      _wrap(
+        SaveRunBottomBar(
+          running: false,
+          dirty: true,
+          onSave: () {},
+          onSaveAndRun: () {},
+          onDiscard: () => discard++,
+        ),
+      ),
+    );
+    expect(find.text('有未保存的配置修改'), findsOneWidget);
+    await tester.tap(find.text('放弃修改'));
+    expect(discard, 1);
+  });
+
+  testWidgets('StickyScrollView 折叠块可展开并显示内容', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StickyScrollView(
+            children: [
+              const StickySectionCard(
+                title: '区块甲',
+                child: Text('区块甲内容'),
+              ),
+              const StickySectionCard(
+                title: '区块乙',
+                initiallyExpanded: true,
+                child: Text('区块乙内容'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('区块甲'), findsOneWidget);
+    expect(find.text('区块甲内容'), findsNothing);
+    expect(find.text('区块乙内容'), findsOneWidget);
+
+    await tester.tap(find.text('区块甲'));
+    await tester.pumpAndSettle();
+    expect(find.text('区块甲内容'), findsOneWidget);
+
+    await tester.tap(find.text('区块乙'));
+    await tester.pumpAndSettle();
+    expect(find.text('区块乙内容'), findsNothing);
+  });
+
   testWidgets('ConfigTextField 的 placeholder 仅空值时显示', (tester) async {
     var value = '';
     await tester.pumpWidget(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../bridge/python_runtime.dart';
@@ -23,6 +25,9 @@ class ConfigPage extends StatefulWidget {
   /// 可选外部 busy 监听：_loading / _saving 变化时同步通知外层底部操作条禁用按钮
   final ValueNotifier<bool>? busyNotifier;
 
+  /// 可选外部 dirty 监听：有未保存修改时同步 true，供主框架底部操作条显示「放弃修改」
+  final ValueNotifier<bool>? dirtyNotifier;
+
   const ConfigPage({
     super.key,
     required this.runtime,
@@ -30,6 +35,7 @@ class ConfigPage extends StatefulWidget {
     this.onSaveAndRun,
     this.showBottomBar = true,
     this.busyNotifier,
+    this.dirtyNotifier,
   });
 
   @override
@@ -42,11 +48,62 @@ class ConfigPageState extends State<ConfigPage>
   int _tabIndex = 0;
 
   JsonMap _raw = <String, dynamic>{};
+  JsonMap _baseline = <String, dynamic>{};
+  Set<String> _dirtyPaths = <String>{};
   JsonMap _meta = <String, dynamic>{};
   JsonMap _switches = <String, dynamic>{};
   bool _loading = true;
   bool _saving = false;
   String? _error;
+
+  static dynamic _deepCopy(dynamic v) => jsonDecode(jsonEncode(v));
+
+  void _recomputeDirty() {
+    _dirtyPaths = diffJsonPaths(_raw, _baseline);
+    widget.dirtyNotifier?.value = _dirtyPaths.isNotEmpty;
+  }
+
+  /// 判断某路径（或其父/子树）是否有未保存修改
+  bool _isDirty(String path) {
+    for (final p in _dirtyPaths) {
+      if (p == path || p.startsWith('$path.') || path.startsWith('$p.')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _tabDirty(int idx) {
+    switch (idx) {
+      case 0:
+        return _isDirty('account_configs');
+      case 1:
+        return _isDirty('common');
+      default:
+        return false;
+    }
+  }
+
+  Widget _buildTab(String label, bool dirty) {
+    if (!dirty) return Tab(text: label);
+    return Tab(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label),
+          const SizedBox(width: 4),
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.error,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -86,9 +143,11 @@ class ConfigPageState extends State<ConfigPage>
       if (!mounted) return;
       setState(() {
         _raw = Map<String, dynamic>.from(results[0] as Map);
+        _baseline = _deepCopy(_raw) as Map<String, dynamic>;
         _switches = Map<String, dynamic>.from(results[1] as Map);
         _meta = Map<String, dynamic>.from(results[2] as Map);
         _loading = false;
+        _recomputeDirty();
       });
       _syncBusy();
     } catch (e) {
@@ -102,7 +161,29 @@ class ConfigPageState extends State<ConfigPage>
   }
 
   void _onChanged() {
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _recomputeDirty();
+      });
+    }
+  }
+
+  /// 放弃所有未保存修改：恢复为上次加载/保存时的基线（不重启 App）
+  Future<void> discardChanges() async {
+    if (!mounted || widget.running) return;
+    final ok = await showConfirmDialog(
+      context,
+      title: '放弃修改',
+      text: '将放弃所有未保存的配置修改，恢复到上次加载/保存时的内容。\n\n确定要放弃修改吗？',
+      confirmText: '放弃修改',
+      cancelText: '继续编辑',
+    );
+    if (!ok || !mounted) return;
+    setState(() {
+      _raw = _deepCopy(_baseline) as Map<String, dynamic>;
+      _recomputeDirty();
+    });
+    showCenterToast(context, '已放弃修改');
   }
 
   Future<bool> saveConfig({bool showMessage = true}) async {
@@ -117,8 +198,14 @@ class ConfigPageState extends State<ConfigPage>
     _syncBusy();
     try {
       await widget.runtime.call('config.save', {'raw': _raw});
-      if (mounted && showMessage) {
-        showCenterToast(context, '配置已保存');
+      if (mounted) {
+        setState(() {
+          _baseline = _deepCopy(_raw) as Map<String, dynamic>;
+          _recomputeDirty();
+        });
+        if (showMessage) {
+          showCenterToast(context, '配置已保存');
+        }
       }
       return true;
     } catch (e) {
@@ -257,6 +344,7 @@ class ConfigPageState extends State<ConfigPage>
       if (!mounted) return;
       setState(() {
         accounts.add(account);
+        _recomputeDirty();
       });
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('添加成功，请继续编辑并记得保存')));
@@ -273,17 +361,28 @@ class ConfigPageState extends State<ConfigPage>
     setState(() {
       accounts.removeWhere(
           (a) => identical(a, account) || asJsonMap(a)['name'] == name);
+      _recomputeDirty();
     });
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('删除成功，请记得保存配置')));
   }
 
   void _openAccount(JsonMap account) {
+    final accounts = ensureList(_raw, 'account_configs');
+    final accountsBase = (_baseline['account_configs'] as List?) ?? const [];
+    final idx = accounts.indexWhere(
+        (a) => identical(a, account) || asJsonMap(a)['name'] == account['name']);
+    Map<String, dynamic>? baseAcc;
+    if (idx >= 0 && idx < accountsBase.length) {
+      baseAcc = Map<String, dynamic>.from(
+          _deepCopy(accountsBase[idx]) as Map);
+    }
     Navigator.of(context)
         .push(MaterialPageRoute<void>(
       builder: (_) => AccountDetailPage(
         runtime: widget.runtime,
         account: account,
+        baselineAccount: baseAcc,
         meta: _meta,
         switches: _switches,
         onSave: () => saveConfig(showMessage: true),
@@ -291,7 +390,11 @@ class ConfigPageState extends State<ConfigPage>
       ),
     ))
         .then((_) {
-      if (mounted) setState(() {});
+      if (mounted) {
+        setState(() {
+          _recomputeDirty();
+        });
+      }
     });
   }
 
@@ -374,11 +477,14 @@ class ConfigPageState extends State<ConfigPage>
             padding: EdgeInsets.all(32),
             child: Center(child: Text('暂无账号，请点击上方「添加账号」按钮添加')),
           ),
-        ...accounts.map((rawAcc) {
+        ...accounts.asMap().entries.map((entry) {
+          final accIndex = entry.key;
+          final rawAcc = entry.value;
           final acc = asJsonMap(rawAcc);
           final ai = asJsonMap(acc['account_info']);
           final name = '${acc['name'] ?? ''}';
           final enabled = acc['enable'] == true;
+          final changed = _isDirty('account_configs.$accIndex');
           final modeLabel = shortLoginMode('${acc['login_mode'] ?? 'qr_login'}');
           final qq = '${ai['account'] ?? ''}';
           final displayName = name.isEmpty ? '（未命名账号）' : name;
@@ -388,7 +494,19 @@ class ConfigPageState extends State<ConfigPage>
           return Card(
             margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: ListTile(
-              title: Text(enabled ? displayName : '$displayName（未启用）'),
+              title: Row(
+                children: [
+                  if (changed)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SectionCard.dirtyDot(context, size: 8),
+                    ),
+                  Expanded(
+                    child: Text(
+                        enabled ? displayName : '$displayName（未启用）'),
+                  ),
+                ],
+              ),
               subtitle: Text(secondLine),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAccount(acc),
@@ -422,7 +540,45 @@ class ConfigPageState extends State<ConfigPage>
         : _saving
             ? '保存中...'
             : '保存配置';
-    return Container(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_dirtyPaths.isNotEmpty && !widget.running)
+          Container(
+            width: double.infinity,
+            color: Theme.of(context)
+                .colorScheme
+                .errorContainer
+                .withValues(alpha: 0.55),
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Icon(Icons.edit_note,
+                    size: 16,
+                    color: Theme.of(context).colorScheme.onErrorContainer),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text('有未保存的配置修改',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context)
+                              .colorScheme
+                              .onErrorContainer)),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 30),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: discardChanges,
+                  child: const Text('放弃修改', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ),
+        Container(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surface,
         border: Border(top: BorderSide(color: Theme.of(context).dividerColor)),
@@ -468,6 +624,8 @@ class ConfigPageState extends State<ConfigPage>
           ],
         ),
       ),
+        ),
+      ],
     );
   }
 
@@ -497,11 +655,11 @@ class ConfigPageState extends State<ConfigPage>
           color: Theme.of(context).colorScheme.surface,
           child: TabBar(
             controller: _tabController,
-            tabs: const [
-              Tab(text: '账号'),
-              Tab(text: '公共配置'),
-              Tab(text: '付费相关'),
-              Tab(text: '其他功能'),
+            tabs: [
+              _buildTab('账号', _tabDirty(0)),
+              _buildTab('公共配置', _tabDirty(1)),
+              _buildTab('付费相关', _tabDirty(2)),
+              _buildTab('其他功能', _tabDirty(3)),
             ],
           ),
         ),
@@ -512,7 +670,8 @@ class ConfigPageState extends State<ConfigPage>
               TickerMode(enabled: _tabIndex == 0, child: _buildAccountsTab()),
               TickerMode(
                   enabled: _tabIndex == 1,
-                  child: CommonConfigTab(raw: _raw, onChanged: _onChanged)),
+                  child: CommonConfigTab(
+                      raw: _raw, onChanged: _onChanged, isDirty: _isDirty)),
               TickerMode(
                   enabled: _tabIndex == 2,
                   child:

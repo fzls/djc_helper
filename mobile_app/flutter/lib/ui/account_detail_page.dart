@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../bridge/python_runtime.dart';
@@ -8,6 +10,9 @@ class AccountDetailPage extends StatefulWidget {
   final JsonMap account;
   final JsonMap meta;
   final JsonMap switches;
+
+  /// 打开时该账号的基线副本（尚未保存的修改会按与基线的差异标记在区块红点/顶部已修改标记上）
+  final JsonMap? baselineAccount;
   final Future<bool> Function()? onSave;
   final Future<void> Function()? onDelete;
 
@@ -17,6 +22,7 @@ class AccountDetailPage extends StatefulWidget {
     required this.account,
     required this.meta,
     required this.switches,
+    this.baselineAccount,
     this.onSave,
     this.onDelete,
   });
@@ -27,8 +33,35 @@ class AccountDetailPage extends StatefulWidget {
 
 class _AccountDetailPageState extends State<AccountDetailPage> {
   String _helperUrl = '';
+  JsonMap? _baseline;
 
   JsonMap get _account => widget.account;
+
+  @override
+  void initState() {
+    super.initState();
+    final base = widget.baselineAccount;
+    _baseline = base == null
+        ? null
+        : Map<String, dynamic>.from(jsonDecode(jsonEncode(base)) as Map);
+  }
+
+  Set<String> get _dirtyPaths {
+    final base = _baseline;
+    if (base == null) return const <String>{};
+    return diffJsonPaths(_account, base);
+  }
+
+  bool _isDirty(String path) {
+    for (final p in _dirtyPaths) {
+      if (p == path || p.startsWith('$path.') || path.startsWith('$p.')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _isDirtyAny(Iterable<String> paths) => paths.any(_isDirty);
   List<dynamic> get _servers => (widget.meta['servers'] as List?) ?? const [];
   List<dynamic> get _mobileGames =>
       (widget.meta['mobileGames'] as List?) ?? const [];
@@ -46,7 +79,11 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     if (onSave == null) return;
     final ok = await onSave();
     if (ok && mounted) {
-      // 保存成功后保留当前页面继续编辑
+      // 保存成功后刷新当前页的基线，清除已修改标记（保留当前页面继续编辑）
+      setState(() {
+        _baseline = Map<String, dynamic>.from(
+            jsonDecode(jsonEncode(_account)) as Map);
+      });
     }
   }
 
@@ -74,7 +111,25 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('账号：${_account['name'] ?? ''}'),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+                child: Text('账号：${_account['name'] ?? ''}',
+                    overflow: TextOverflow.ellipsis)),
+            if (_dirtyPaths.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Icon(Icons.circle,
+                  size: 9, color: Theme.of(context).colorScheme.error),
+              const SizedBox(width: 4),
+              Text('已修改',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.normal,
+                      color: Theme.of(context).colorScheme.error)),
+            ],
+          ],
+        ),
         actions: [
           if (widget.onSave != null)
             TextButton(
@@ -83,8 +138,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(top: 6, bottom: 32),
+      body: StickyScrollView(
+        padding: const EdgeInsets.only(top: 4, bottom: 32),
         children: [
           _buildBasicSection(ai, effectiveLoginMode),
           _buildBindRoleSection(),
@@ -117,10 +172,25 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Text('账号信息',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Row(
+                children: [
+                  if (_isDirtyAny([
+                    'enable',
+                    'name',
+                    'login_mode',
+                    'account_info',
+                  ]))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SectionCard.dirtyDot(context, size: 8),
+                    ),
+                  const Text('账号信息',
+                      style: TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 15)),
+                ],
+              ),
             ),
             ConfigSwitchTile(
               label: '启用该账号',
@@ -167,8 +237,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Widget _buildBindRoleSection() {
     final bindRole = ensureMap(_account, 'bind_role');
-    return SectionCard(
+    return StickySectionCard(
       title: '角色绑定（若不配置，则使用道聚城中绑定的角色）',
+      dirty: _isDirty('bind_role'),
       child: RoleSelectorWidget(
         ctx: '领奖角色',
         servers: _servers,
@@ -186,8 +257,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final games = _mobileGames.map((e) => e.toString()).toList();
     if (games.isEmpty) games.addAll(const ['无', '任意手游']);
     final current = '${roleInfo['game_name'] ?? '任意手游'}';
-    return SectionCard(
+    return StickySectionCard(
       title: '道聚城',
+      dirty: _isDirtyAny(['cannot_bind_dnf_v2', 'mobile_game_role_info']),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -226,8 +298,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Widget _buildDjcExchangeSection() {
     final items = ensureList(_account, 'exchange_items');
-    return SectionCard(
+    return StickySectionCard(
       title: '道聚城兑换（填 0 就是不兑换）（已支持 命运方舟）',
+      dirty: _isDirty('exchange_items'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: items.isEmpty
@@ -246,8 +319,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   }
 
   Widget _buildXinyueTeamSection() {
-    return SectionCard(
+    return StickySectionCard(
       title: '心悦组队',
+      dirty: _isDirty('enable_auto_match_xinyue_team'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -294,8 +368,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
         ),
       );
     }
-    return SectionCard(
+    return StickySectionCard(
       title: '心悦特权专区兑换（填 0 就是不兑换）',
+      dirty: _isDirty('xinyue_operations_v2'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children.isEmpty ? const [InfoNote('暂无可配置条目')] : children,
@@ -337,8 +412,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final exchanges = ensureList(info, 'chronicle_exchange_items');
     final tokenDoc =
         '${asJsonMap(widget.meta['externalLinks'])['tokenDoc'] ?? ''}';
-    return SectionCard(
+    return StickySectionCard(
       title: 'dnf助手（每月的编年史）',
+      dirty: _isDirty('dnf_helper_info'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -440,8 +516,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
   Widget _buildComicSection() {
     final comic = ensureMap(_account, 'comic');
     final items = ensureList(comic, 'exchange_items');
-    return SectionCard(
+    return StickySectionCard(
       title: '漫画',
+      dirty: _isDirty('comic'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -474,8 +551,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
     final ark = ensureMap(_account, 'ark_lottery');
     final actId = '${widget.meta['arkLotteryActId'] ?? 10018}';
     final costMap = ensureMap(ark, 'act_id_to_cost_all_cards_and_do_lottery');
-    return SectionCard(
+    return StickySectionCard(
       title: '集卡',
+      dirty: _isDirty('ark_lottery'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -508,8 +586,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Widget _buildBbsSection() {
     final links = asJsonMap(widget.meta['externalLinks']);
-    return SectionCard(
+    return StickySectionCard(
       title: 'dnf论坛',
+      dirty: _isDirtyAny(['dnf_bbs_cookie', 'colg_cookie']),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -544,8 +623,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Widget _buildXinyueAppSection() {
     final ops = ensureList(_account, 'xinyue_app_operations');
-    return SectionCard(
+    return StickySectionCard(
       title: '心悦app',
+      dirty: _isDirty('xinyue_app_operations'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -585,8 +665,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
 
   Widget _buildVipMentorSection() {
     final vm = ensureMap(_account, 'vip_mentor');
-    return SectionCard(
+    return StickySectionCard(
       title: '会员关怀',
+      dirty: _isDirty('vip_mentor'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -712,8 +793,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
       }
     }
 
-    return SectionCard(
+    return StickySectionCard(
       title: '活动开关',
+      dirty: _isDirty('function_switches'),
       child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );

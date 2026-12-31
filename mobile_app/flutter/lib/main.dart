@@ -261,6 +261,60 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     );
   }
 
+  /// Chrome 式顶部标题栏（原 AppBar 内容：两行标题 + 回到登录页按钮）
+  Widget _buildTopBar(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surface,
+      child: SizedBox(
+        height: 62,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 16, right: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: DefaultTextStyle(
+                  style: (Theme.of(context).textTheme.titleLarge ??
+                          const TextStyle(fontSize: 20))
+                      .copyWith(color: cs.onSurface, fontWeight: FontWeight.w500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  child: _buildAppTitle(),
+                ),
+              ),
+              AnimatedBuilder(
+                animation: Listenable.merge([
+                  _host.loginActive,
+                  _host.webviewVisible,
+                ]),
+                builder: (context, _) {
+                  if (!_host.loginActive.value ||
+                      _host.webviewVisible.value) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.orange.shade700,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 4),
+                      ),
+                      onPressed: () => _host.webviewVisible.value = true,
+                      icon: const Icon(Icons.login, size: 18),
+                      label: const Text('回到登录页'),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildSplash(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
@@ -414,8 +468,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
               canPop: false,
               onPopInvokedWithResult: (didPop, result) {
                 if (didPop) return;
-                if (_host.logFullscreen.value) {
-                  _host.logFullscreen.value = false;
+                if (_host.chromeHidden.value) {
+                  _host.chromeHidden.value = false;
                   return;
                 }
                 // 登录 WebView 可见时，系统返回键只把登录页隐藏到后台（不退出 App、不破坏登录页历史），
@@ -430,61 +484,49 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                     );
                   }
                 } else {
-                  SystemNavigator.pop();
+                  // 返回键语义改为最小化到后台：只把任务退到后台，不销毁 Activity/FlutterEngine，
+                  // 保留同一套 Dart 桥接与进程级 Python 运行时（再次打开秒回，也避免重建引擎后
+                  // Python 无法在同一进程重新初始化而卡在启动页）
+                  unawaited(NativeBridge.moveTaskToBack());
                 }
               },
               child: ValueListenableBuilder<bool>(
-                valueListenable: _host.logFullscreen,
-                builder: (context, logFs, _) => Scaffold(
-                  appBar: logFs
-                      ? null
-                      : AppBar(
-                          toolbarHeight: 62,
-                          title: _buildAppTitle(),
-                          actions: [
-                            AnimatedBuilder(
-                              animation: Listenable.merge([
-                                _host.loginActive,
-                                _host.webviewVisible,
-                              ]),
-                              builder: (context, _) {
-                                if (!_host.loginActive.value ||
-                                    _host.webviewVisible.value) {
-                                  return const SizedBox.shrink();
-                                }
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: FilledButton.tonalIcon(
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: Colors.orange.shade700,
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 4),
-                                    ),
-                                    onPressed: () =>
-                                        _host.webviewVisible.value = true,
-                                    icon: const Icon(Icons.login, size: 18),
-                                    label: const Text('回到登录页'),
+                valueListenable: _host.webviewVisible,
+                builder: (context, webviewVisible, _) {
+                  final screen = MediaQuery.sizeOf(context);
+                  return Scaffold(
+                    backgroundColor: Theme.of(context).colorScheme.surface,
+                    body: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: !_ready
+                              ? _buildSplash(context)
+                              : SafeArea(
+                                  bottom: false,
+                                  child: Column(
+                                    children: [
+                                      // Chrome 式标题栏：内容上滑时收起、下拉恢复（内层 Tab 保留便于切换）
+                                      ValueListenableBuilder<bool>(
+                                        valueListenable: _host.chromeHidden,
+                                        builder: (context, hidden, _) =>
+                                            AnimatedSize(
+                                          duration:
+                                              const Duration(milliseconds: 180),
+                                          curve: Curves.easeOut,
+                                          alignment: Alignment.topCenter,
+                                          child: hidden
+                                              ? const SizedBox(
+                                                  width: double.infinity,
+                                                  height: 0)
+                                              : _buildTopBar(context),
+                                        ),
+                                      ),
+                                      Expanded(
+                                          child: _MainTabs(key: _mainTabsKey)),
+                                    ],
                                   ),
-                                );
-                              },
-                            ),
-                          ],
+                                ),
                         ),
-                  body: ValueListenableBuilder<bool>(
-                    valueListenable: _host.webviewVisible,
-                    builder: (context, webviewVisible, _) {
-                      final screen = MediaQuery.sizeOf(context);
-                      return Stack(
-                        children: [
-                          if (!_ready)
-                            _buildSplash(context)
-                          else
-                            SafeArea(
-                              top: logFs,
-                              bottom: false,
-                              child: _MainTabs(key: _mainTabsKey),
-                            ),
                           // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
                           // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
                           Positioned(
@@ -714,16 +756,15 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                               },
                             ),
                         ],
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 
@@ -737,6 +778,7 @@ class _MainTabs extends StatefulWidget {
 class _MainTabsState extends State<_MainTabs> {
   final GlobalKey<ConfigPageState> _configKey = GlobalKey<ConfigPageState>();
   final ValueNotifier<bool> _configBusy = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> _configDirty = ValueNotifier<bool>(false);
   int _index = 0;
   bool _running = false;
   bool _showFullLogPrefix = false;
@@ -744,6 +786,7 @@ class _MainTabsState extends State<_MainTabs> {
   @override
   void dispose() {
     _configBusy.dispose();
+    _configDirty.dispose();
     super.dispose();
   }
 
@@ -769,22 +812,28 @@ class _MainTabsState extends State<_MainTabs> {
     return Column(
       children: [
         Expanded(
-          child: IndexedStack(
-            index: _index,
-            children: [
-              ConfigPage(
-                key: _configKey,
-                runtime: runtime,
-                running: _running,
-                showBottomBar: false,
-                busyNotifier: _configBusy,
-              ),
-              _buildLogPage(host, runtime),
-            ],
+          // 统一监听所有内层页面（配置四个 Tab 与日志页）的垂直滚动手势：
+          // 手指上滑超过阈值隐藏顶部标题栏/底部操作条/底部 Tab，下拉恢复（Chrome 式）
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (n) => _onChromeScrollNotification(host, n),
+            child: IndexedStack(
+              index: _index,
+              children: [
+                ConfigPage(
+                  key: _configKey,
+                  runtime: runtime,
+                  running: _running,
+                  showBottomBar: false,
+                  busyNotifier: _configBusy,
+                  dirtyNotifier: _configDirty,
+                ),
+                _buildLogPage(host, runtime),
+              ],
+            ),
           ),
         ),
         ValueListenableBuilder<bool>(
-          valueListenable: host.logFullscreen,
+          valueListenable: host.chromeHidden,
           builder: (context, logFs, _) {
             if (logFs) return const SizedBox.shrink();
             return Column(
@@ -795,8 +844,8 @@ class _MainTabsState extends State<_MainTabs> {
                   currentIndex: _index,
                   onTap: (i) {
                     setState(() => _index = i);
-                    if (host.logFullscreen.value) {
-                      host.logFullscreen.value = false;
+                    if (host.chromeHidden.value) {
+                      host.chromeHidden.value = false;
                     }
                   },
                   items: const [
@@ -814,22 +863,59 @@ class _MainTabsState extends State<_MainTabs> {
     );
   }
 
+  double _chromeDragAccum = 0;
+
+  /// Chrome 式滚动手势：只看最外层垂直滚动（depth==0）的手动拖动，累计上滑 >45 隐藏顶/底栏，下拉 <-40 恢复
+  bool _onChromeScrollNotification(
+      HostServer host, ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is ScrollStartNotification &&
+        notification.dragDetails != null) {
+      _chromeDragAccum = 0;
+    } else if ((notification is ScrollUpdateNotification &&
+            notification.dragDetails != null) ||
+        (notification is OverscrollNotification &&
+            notification.dragDetails != null)) {
+      final double delta = notification is ScrollUpdateNotification
+          ? (notification.scrollDelta ?? 0)
+          : (notification as OverscrollNotification).overscroll;
+      _chromeDragAccum += delta;
+      if (!host.chromeHidden.value && _chromeDragAccum > 45) {
+        host.chromeHidden.value = true;
+        _chromeDragAccum = 0;
+      } else if (host.chromeHidden.value && _chromeDragAccum < -40) {
+        host.chromeHidden.value = false;
+        _chromeDragAccum = 0;
+      }
+    } else if (notification is ScrollEndNotification) {
+      _chromeDragAccum = 0;
+    }
+    return false;
+  }
+
   Widget _buildSharedBottomBar(HostServer host, PythonRuntime runtime) {
     return ValueListenableBuilder<bool>(
       valueListenable: _configBusy,
-      builder: (context, busy, _) => SaveRunBottomBar(
-        running: _running,
-        busy: busy,
-        onSave: () {
-          _configKey.currentState?.saveConfig(showMessage: true);
-        },
-        onSaveAndRun: () {
-          setState(() => _index = 1);
-          unawaited(_startRun(host, runtime, autoSave: true));
-        },
-        onStop: () {
-          unawaited(_stopRun(host, runtime));
-        },
+      builder: (context, busy, _) => ValueListenableBuilder<bool>(
+        valueListenable: _configDirty,
+        builder: (context, dirty, _) => SaveRunBottomBar(
+          running: _running,
+          busy: busy,
+          dirty: dirty,
+          onSave: () {
+            _configKey.currentState?.saveConfig(showMessage: true);
+          },
+          onSaveAndRun: () {
+            setState(() => _index = 1);
+            unawaited(_startRun(host, runtime, autoSave: true));
+          },
+          onStop: () {
+            unawaited(_stopRun(host, runtime));
+          },
+          onDiscard: () {
+            _configKey.currentState?.discardChanges();
+          },
+        ),
       ),
     );
   }
@@ -1005,23 +1091,19 @@ class _MainTabsState extends State<_MainTabs> {
   Widget _buildLogPage(HostServer host, PythonRuntime runtime) {
     return Column(
       children: [
-        ValueListenableBuilder<bool>(
-          valueListenable: host.logFullscreen,
-          builder: (context, logFs, _) {
-            if (logFs) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      _running ? '正在运行（底部可停止）' : '运行日志',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _running ? '正在运行（底部可停止）' : '运行日志',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
+                ),
+              ),
                   IconButton(
                     tooltip: _showFullLogPrefix
                         ? '当前为完整前缀，点击切换简洁正文'
@@ -1055,11 +1137,9 @@ class _MainTabsState extends State<_MainTabs> {
                         ),
                       );
                     },
-                  ),
-                ],
               ),
-            );
-          },
+            ],
+          ),
         ),
         AnimatedBuilder(
           animation: Listenable.merge([
@@ -1111,59 +1191,15 @@ class _LogListView extends StatefulWidget {
 
 class _LogListViewState extends State<_LogListView> {
   final ScrollController _scrollController = ScrollController();
-  final GlobalKey _viewportKey = GlobalKey();
   bool _scrollScheduled = false;
   bool _stickToBottom = true;
   bool _autoScrolling = false;
   bool _userDragging = false;
-  double _dragAccum = 0;
-  double? _fullscreenOldTop;
 
   @override
   void initState() {
     super.initState();
     widget.host.logClearTick.addListener(_onLogsCleared);
-    widget.host.logFullscreen.addListener(_onLogFullscreenChanged);
-  }
-
-  double? _viewportTop() {
-    final ctx = _viewportKey.currentContext;
-    if (ctx == null) return null;
-    final ro = ctx.findRenderObject();
-    if (ro is! RenderBox || !ro.attached) return null;
-    return ro.localToGlobal(Offset.zero).dy;
-  }
-
-  /// 进入/退出全屏时 AppBar 与顶部工具行会收起/恢复，列表视口随之上下平移；
-  /// 这里补偿滚动偏移，让手指所在的那一行在屏幕上保持原位（类 Chrome 全屏不跳行）。
-  void _onLogFullscreenChanged() {
-    if (!mounted || !_scrollController.hasClients) return;
-    _fullscreenOldTop = _viewportTop();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final oldTop = _fullscreenOldTop;
-      _fullscreenOldTop = null;
-      if (!mounted || oldTop == null || !_scrollController.hasClients) return;
-      // 自动跟随底部时保持贴底即可，无需保持旧位置
-      if (_stickToBottom) return;
-      final newTop = _viewportTop();
-      if (newTop == null) return;
-      final delta = oldTop - newTop;
-      if (delta.abs() < 0.5) return;
-      final pos = _scrollController.position;
-      final target =
-          (pos.pixels - delta).clamp(pos.minScrollExtent, pos.maxScrollExtent);
-      if ((target - pos.pixels).abs() <= 0.5) return;
-      if (_userDragging) {
-        // 手势进行中不能用 jumpTo：jumpTo 会 goIdle 取消当前 drag，导致手指没松继续滑时没反应；
-        // 直接校正像素并通知视口重绘，保留当前拖动手势继续丝滑滚动
-        // ignore: invalid_use_of_protected_member
-        pos.correctPixels(target);
-        // ignore: invalid_use_of_protected_member
-        pos.notifyListeners();
-      } else {
-        _scrollController.jumpTo(target);
-      }
-    });
   }
 
   void _onLogsCleared() {
@@ -1180,7 +1216,6 @@ class _LogListViewState extends State<_LogListView> {
   @override
   void dispose() {
     widget.host.logClearTick.removeListener(_onLogsCleared);
-    widget.host.logFullscreen.removeListener(_onLogFullscreenChanged);
     _scrollController.dispose();
     super.dispose();
   }
@@ -1239,33 +1274,13 @@ class _LogListViewState extends State<_LogListView> {
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
       // 用户手指开始拖动：立即终止自动跟随，避免后台新日志把用户滚动拉回底部
+      // （进入/退出 Chrome 隐藏手势由外层 _MainTabs 的全局滚动监听统一处理）
       _autoScrolling = false;
       _userDragging = true;
       _stickToBottom = false;
-      _dragAccum = 0;
-      return false;
-    }
-    if ((notification is ScrollUpdateNotification &&
-            notification.dragDetails != null) ||
-        (notification is OverscrollNotification &&
-            notification.dragDetails != null)) {
-      // Chrome 手势：手指往上划看内容（scrollDelta>0，含底部橡皮筋 overscroll>0）进全屏；手指下拉（<0）退出全屏
-      final double delta = notification is ScrollUpdateNotification
-          ? (notification.scrollDelta ?? 0)
-          : (notification as OverscrollNotification).overscroll;
-      _dragAccum += delta;
-      final host = widget.host;
-      if (!host.logFullscreen.value && _dragAccum > 45) {
-        host.logFullscreen.value = true;
-        _dragAccum = 0;
-      } else if (host.logFullscreen.value && _dragAccum < -40) {
-        host.logFullscreen.value = false;
-        _dragAccum = 0;
-      }
       return false;
     }
     if (notification is ScrollEndNotification) {
-      _dragAccum = 0;
       if (_userDragging) {
         _userDragging = false;
         if (!_autoScrolling && _scrollController.hasClients) {
@@ -1426,12 +1441,9 @@ class _LogListViewState extends State<_LogListView> {
             valueListenable: widget.host.logs,
             builder: (context, items, _) {
               _scheduleScrollToBottom();
-              return KeyedSubtree(
-                key: _viewportKey,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _onScrollNotification,
-                  child: _logList(items, ansiTheme),
-                ),
+              return NotificationListener<ScrollNotification>(
+                onNotification: _onScrollNotification,
+                child: _logList(items, ansiTheme),
               );
             },
           ),

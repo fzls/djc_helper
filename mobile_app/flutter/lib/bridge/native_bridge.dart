@@ -59,6 +59,11 @@ class NativeBridge {
     return (await _invoke<bool>('openBackgroundSettings')) ?? false;
   }
 
+  /// 返回键最小化到后台：不销毁 Activity/FlutterEngine，保留 Python 运行时与桥接
+  static Future<bool> moveTaskToBack() async {
+    return (await _invoke<bool>('moveTaskToBack')) ?? false;
+  }
+
   static Future<bool> openNotificationSettings() async {
     return (await _invoke<bool>('openNotificationSettings')) ?? false;
   }

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,16 +34,105 @@ JsonMap asJsonMap(dynamic value) {
   return <String, dynamic>{};
 }
 
+final RegExp _urlPattern = RegExp(r'''https?://[^\s<>"'，。；、）】]+''');
+final RegExp _urlTrailingPunct = RegExp(r'[.,;:!?)]+$');
+
+/// 从文本中提取 http(s) 链接（去掉末尾常见标点），供弹窗正文可点链接与「打开网页」按钮使用
+List<String> extractUrls(String text) {
+  final result = <String>[];
+  for (final m in _urlPattern.allMatches(text)) {
+    final url = m.group(0)!.replaceFirst(_urlTrailingPunct, '');
+    if (url.isNotEmpty) result.add(url);
+  }
+  return result;
+}
+
+/// 把文本中的 http(s) 链接渲染为可点击（跳系统浏览器）的富文本，其余文字保持原样式
+class LinkifiedText extends StatefulWidget {
+  final String text;
+  final TextStyle style;
+
+  const LinkifiedText({
+    super.key,
+    required this.text,
+    this.style = const TextStyle(fontSize: 14),
+  });
+
+  @override
+  State<LinkifiedText> createState() => _LinkifiedTextState();
+}
+
+class _LinkifiedTextState extends State<LinkifiedText> {
+  final List<TapGestureRecognizer> _recognizers = [];
+
+  void _clearRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  @override
+  void dispose() {
+    _clearRecognizers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clearRecognizers();
+    final linkColor = Theme.of(context).colorScheme.primary;
+    final spans = <InlineSpan>[];
+    var last = 0;
+    for (final m in _urlPattern.allMatches(widget.text)) {
+      final raw = m.group(0)!;
+      final url = raw.replaceFirst(_urlTrailingPunct, '');
+      final tail = raw.substring(url.length);
+      if (m.start > last) {
+        spans.add(TextSpan(text: widget.text.substring(last, m.start)));
+      }
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () => openExternalUrl(context, url);
+      _recognizers.add(recognizer);
+      spans.add(TextSpan(
+        text: url,
+        style: TextStyle(color: linkColor, decoration: TextDecoration.underline),
+        recognizer: recognizer,
+      ));
+      if (tail.isNotEmpty) spans.add(TextSpan(text: tail));
+      last = m.end;
+    }
+    if (last < widget.text.length) {
+      spans.add(TextSpan(text: widget.text.substring(last)));
+    }
+    return Text.rich(TextSpan(style: widget.style, children: spans));
+  }
+}
+
+Widget _dialogBody(BuildContext context, String text) {
+  final style =
+      (Theme.of(context).textTheme.bodyMedium ?? const TextStyle(fontSize: 14));
+  return ConstrainedBox(
+    constraints: const BoxConstraints(maxHeight: 420),
+    child: SingleChildScrollView(
+        child: LinkifiedText(text: text, style: style)),
+  );
+}
+
 Future<void> showMessageDialog(BuildContext context, String title, String text) async {
+  final urls = extractUrls(text);
   await showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(title),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 420),
-        child: SingleChildScrollView(child: SelectableText(text)),
-      ),
+      content: _dialogBody(ctx, text),
       actions: [
+        if (urls.isNotEmpty)
+          TextButton.icon(
+            onPressed: () => openExternalUrl(ctx, urls.first),
+            icon: const Icon(Icons.open_in_new, size: 18),
+            label: const Text('打开网页'),
+          ),
         TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('知道了')),
       ],
     ),
@@ -53,23 +145,89 @@ Future<bool> showConfirmDialog(
   required String text,
   String confirmText = '确认',
   String cancelText = '取消',
+  int confirmCountdown = 0,
 }) async {
   final result = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 420),
-        child: SingleChildScrollView(child: SelectableText(text)),
-      ),
-      actions: [
-        TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: Text(cancelText)),
-        FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(confirmText)),
-      ],
+    builder: (ctx) => _ConfirmDialog(
+      title: title,
+      text: text,
+      confirmText: confirmText,
+      cancelText: cancelText,
+      confirmCountdown: confirmCountdown,
     ),
   );
   return result ?? false;
+}
+
+/// 确认弹窗：`confirmCountdown > 0` 时确认按钮先禁用并显示倒计时（对齐 PC show_confirm_message_box 的 3 秒）
+class _ConfirmDialog extends StatefulWidget {
+  final String title;
+  final String text;
+  final String confirmText;
+  final String cancelText;
+  final int confirmCountdown;
+
+  const _ConfirmDialog({
+    required this.title,
+    required this.text,
+    required this.confirmText,
+    required this.cancelText,
+    required this.confirmCountdown,
+  });
+
+  @override
+  State<_ConfirmDialog> createState() => _ConfirmDialogState();
+}
+
+class _ConfirmDialogState extends State<_ConfirmDialog> {
+  Timer? _timer;
+  int _remaining = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _remaining = widget.confirmCountdown < 0 ? 0 : widget.confirmCountdown;
+    if (_remaining > 0) {
+      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        setState(() {
+          _remaining = _remaining > 0 ? _remaining - 1 : 0;
+        });
+        if (_remaining <= 0) timer.cancel();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final waiting = _remaining > 0;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: _dialogBody(context, widget.text),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(widget.cancelText),
+        ),
+        FilledButton(
+          onPressed: waiting ? null : () => Navigator.of(context).pop(true),
+          child: Text(
+              waiting ? '${widget.confirmText}（${_remaining}s）' : widget.confirmText),
+        ),
+      ],
+    );
+  }
 }
 
 Future<void> openExternalUrl(BuildContext context, String url) async {

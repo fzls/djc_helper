@@ -130,6 +130,19 @@ class HostServer {
     _appendItem(LogItem.line(line), line);
   }
 
+  /// Flutter 侧（如运行结果）直接追加一张结构化卡片到日志流与「概览(N)」汇总
+  void addCard({
+    required String kind,
+    required String title,
+    required String group,
+    required Map<String, dynamic> data,
+  }) {
+    final item =
+        LogItem.card(kind: kind, title: title, group: group, data: data);
+    _appendItem(item, item.text);
+    overviewCards.value = <LogItem>[...overviewCards.value, item];
+  }
+
   Future<void> _handleRequest(HttpRequest req) async {
     if (req.headers.value('x-djc-token') != authToken) {
       _respond(req, {'ok': false, 'error': 'unauthorized'}, statusCode: 403);

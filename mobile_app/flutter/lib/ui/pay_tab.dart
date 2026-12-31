@@ -134,6 +134,7 @@ class _PayTabState extends State<PayTab> {
         title: '友情提示',
         text: '[$i/3] 你当前填写的主QQ并不在本地配置的QQ列表中，请确认这是你预期的行为，而不是手误填错了~\n\n'
             '当前填写主QQ：$mainQQ\n本地QQ列表：${localQqs.join(', ')}\n',
+        confirmCountdown: 3,
       );
       if (!ok) return false;
     }
@@ -148,6 +149,7 @@ class _PayTabState extends State<PayTab> {
         text: '[$i/3] 重要的事情说3遍\n\n'
             '自动更新DLC的唯一作用仅仅是【自动更新】，不会给你带来付费活动的使用资格的哦，'
             '请确认你想要购买的是这个功能后再点击【确认】按钮进行购买-。-',
+        confirmCountdown: 3,
       );
       if (!ok) return false;
     }
@@ -155,6 +157,7 @@ class _PayTabState extends State<PayTab> {
       context,
       title: '友情提示',
       text: '自动更新DLC只需购买一次，请确认从未购买过后再点击【确认】按钮进行购买',
+      confirmCountdown: 3,
     );
   }
 
@@ -199,6 +202,7 @@ class _PayTabState extends State<PayTab> {
           '主QQ：$qq\n'
           '其他QQ列表：${gameQqs.isEmpty ? '无' : '\n${gameQqs.map((e) => '\t$e').join('\n')}'}\n'
           '推荐人QQ：${recommenderQQ.isEmpty ? '无' : recommenderQQ}\n',
+      confirmCountdown: 3,
     );
     if (!confirmed) return;
     if (!await _checkMainQqInLocal(qq)) return;
@@ -269,6 +273,7 @@ class _PayTabState extends State<PayTab> {
           '付费内容：$itemName\n'
           '付款方式：$payTypeName\n'
           '总计金额：$money 元\n',
+      confirmCountdown: 3,
     );
     if (!confirmed) return;
     if (!await _checkMainQqInLocal(qq)) return;

@@ -96,4 +96,81 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('收起部分记录'), findsOneWidget);
   });
+
+  testWidgets('运行结果卡片展示成功失败状态与失败活动明细', (tester) async {
+    final item = LogItem.card(
+      kind: 'run_result',
+      title: '运行结果',
+      group: 'result',
+      data: {
+        'ok': true,
+        'account_count': 2,
+        'ok_accounts': 1,
+        'stopped': false,
+        'accounts': [
+          {
+            'account': '风之凌殇',
+            'ok': true,
+            'stopped': false,
+            'activities': [
+              {'act': '签到', 'ok': true}
+            ],
+          },
+          {
+            'account': '小号七号',
+            'ok': false,
+            'stopped': false,
+            'activities': [
+              {'act': '签到', 'ok': false, 'error': 'boom'}
+            ],
+          },
+        ],
+      },
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+          body: SingleChildScrollView(child: OverviewCard(item: item))),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('部分失败'), findsOneWidget);
+    expect(find.text('风之凌殇'), findsOneWidget);
+    expect(find.text('小号七号'), findsOneWidget);
+    expect(find.text('活动 1 个 · 成功 0 · 失败 1'), findsOneWidget);
+    expect(find.text('• 签到：boom'), findsOneWidget);
+  });
+
+  testWidgets('运行结果卡片展示已手动停止状态', (tester) async {
+    final item = LogItem.card(
+      kind: 'run_result',
+      title: '运行结果',
+      group: 'result',
+      data: {
+        'ok': true,
+        'account_count': 1,
+        'ok_accounts': 1,
+        'stopped': true,
+        'accounts': [
+          {
+            'account': '风之凌殇',
+            'ok': true,
+            'stopped': true,
+            'activities': [
+              {'act': '签到', 'ok': true}
+            ],
+          },
+        ],
+      },
+    );
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+          body: SingleChildScrollView(child: OverviewCard(item: item))),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已手动停止'), findsOneWidget);
+    expect(find.textContaining('已收到停止请求，剩余活动跳过'), findsOneWidget);
+  });
 }

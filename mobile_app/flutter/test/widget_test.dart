@@ -2,6 +2,7 @@ import 'package:djc_helper_mobile/bridge/host_server.dart';
 import 'package:djc_helper_mobile/bridge/python_runtime.dart';
 import 'package:djc_helper_mobile/ui/center_toast.dart';
 import 'package:djc_helper_mobile/ui/config_page.dart';
+import 'package:djc_helper_mobile/ui/config_widgets.dart';
 import 'package:djc_helper_mobile/ui/save_run_bottom_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -236,5 +237,99 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 1600));
     expect(find.text('配置已保存'), findsNothing);
+  });
+
+  test('extractUrls 提取正文链接并去掉尾部标点', () {
+    expect(extractUrls('详见 https://example.com/a?b=1，以及 http://x.cn/y。'), [
+      'https://example.com/a?b=1',
+      'http://x.cn/y',
+    ]);
+    expect(extractUrls('没有链接'), isEmpty);
+  });
+
+  testWidgets('showMessageDialog 带链接时显示「打开网页」按钮', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () => showMessageDialog(
+                    context, '提示', '请访问 https://example.com/doc 查看'),
+                child: const Text('打开弹窗'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开弹窗'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开网页'), findsOneWidget);
+    expect(find.textContaining('https://example.com/doc', findRichText: true),
+        findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('showConfirmDialog 支持确认按钮倒计时', (tester) async {
+    bool? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: ElevatedButton(
+                onPressed: () async {
+                  result = await showConfirmDialog(
+                    context,
+                    title: '请确认购买信息',
+                    text: '请确认输入的购买信息是否无误',
+                    confirmCountdown: 3,
+                  );
+                },
+                child: const Text('打开确认'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开确认'));
+    await tester.pump();
+
+    expect(find.text('确认（3s）'), findsOneWidget);
+    expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull);
+
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('确认（2s）'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('确认'), findsWidgets);
+    expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull);
+
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
+
+  test('HostServer.addCard 追加卡片到日志流与概览汇总', () {
+    final host = HostServer();
+    host.addCard(
+      kind: 'run_result',
+      title: '运行结果',
+      group: 'result',
+      data: {'ok': true},
+    );
+    expect(host.logs.value.length, 1);
+    expect(host.logs.value.last.type, 'card');
+    expect(host.logs.value.last.cardKind, 'run_result');
+    expect(host.overviewCards.value.length, 1);
+    host.dispose();
   });
 }

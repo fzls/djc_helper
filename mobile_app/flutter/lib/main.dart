@@ -134,6 +134,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
         final navContext = _navigatorKey.currentContext;
         if (navContext == null) continue;
         final image = item['image'];
+        final alertText = '${item['text'] ?? ''}';
+        final urls = extractUrls(alertText);
         await showDialog<void>(
           context: navContext,
           builder: (dialogContext) => AlertDialog(
@@ -145,7 +147,11 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SelectableText(item['text'] ?? ''),
+                    LinkifiedText(
+                      text: alertText,
+                      style: Theme.of(dialogContext).textTheme.bodyMedium ??
+                          const TextStyle(fontSize: 14),
+                    ),
                     if (image != null && image.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Image.asset(
@@ -162,6 +168,12 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
               ),
             ),
             actions: [
+              if (urls.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => openExternalUrl(dialogContext, urls.first),
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('打开网页'),
+                ),
               TextButton(
                 onPressed: () => Navigator.of(dialogContext).pop(),
                 child: const Text('知道了'),
@@ -835,7 +847,18 @@ class _MainTabsState extends State<_MainTabs> {
     try {
       host.addLog('INFO', '开始运行小助手...');
       final res = await runtime.call('runtime.start');
-      host.addLog('INFO', '运行结果: $res');
+      if (res is Map) {
+        final data = Map<String, dynamic>.from(res);
+        host.addCard(
+          kind: 'run_result',
+          title: '运行结果',
+          group: 'result',
+          data: data,
+        );
+        host.addLog('INFO', _formatRunResultSummary(data));
+      } else {
+        host.addLog('INFO', '运行结果: $res');
+      }
     } catch (e) {
       host.addLog('ERROR', '运行失败: $e');
     } finally {
@@ -862,6 +885,21 @@ class _MainTabsState extends State<_MainTabs> {
     if (go && mounted) {
       await NativeBridge.openBackgroundSettings();
     }
+  }
+
+  String _formatRunResultSummary(Map<String, dynamic> data) {
+    final ok = data['ok'] == true;
+    final total = (data['account_count'] as num?)?.toInt() ?? 0;
+    final okCount = (data['ok_accounts'] as num?)?.toInt() ?? 0;
+    final failed = total - okCount < 0 ? 0 : total - okCount;
+    final stopped = data['stopped'] == true;
+    final parts = <String>[
+      '共 $total 个账号',
+      '成功 $okCount',
+      if (failed > 0) '失败 $failed',
+      if (stopped) '已手动停止',
+    ];
+    return '运行结果: ${ok ? '已完成' : '异常'}（${parts.join('，')}）';
   }
 
   Future<void> _stopRun(HostServer host, PythonRuntime runtime) async {

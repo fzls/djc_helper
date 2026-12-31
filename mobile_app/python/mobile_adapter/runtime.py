@@ -2532,6 +2532,47 @@ def cmd_debug_overview_preview(params: dict) -> dict:
             ]
         },
     )
+    if params.get("withResult") is True:
+        _emit_overview_card(
+            "run_result",
+            "运行结果（预览样例）",
+            "result",
+            {
+                "ok": True,
+                "account_count": 2,
+                "ok_accounts": 1,
+                "stopped": False,
+                "accounts": [
+                    {
+                        "account": "风之凌殇",
+                        "ok": True,
+                        "stopped": False,
+                        "activities": [{"act": "道聚城", "ok": True}, {"act": "心悦战场", "ok": True}],
+                    },
+                    {
+                        "account": "小号七号",
+                        "ok": False,
+                        "stopped": False,
+                        "activities": [
+                            {"act": "道聚城", "ok": True},
+                            {"act": "心悦战场", "ok": False, "error": "token已过期，请重新登录"},
+                        ],
+                    },
+                ],
+            },
+        )
+        call(
+            "ui.alert",
+            {
+                "title": "链接弹窗预览",
+                "text": (
+                    "公告：详细规则请查看 https://daoju.qq.com/mall/ 以及 "
+                    "https://act.xinyue.qq.com/act/a20231103dnf/index.html。\n\n"
+                    "需打开的网页链接为：https://daoju.qq.com/mall/"
+                ),
+            },
+            timeout=5,
+        )
     return {"ok": True, "mode": mode}
 
 

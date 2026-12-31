@@ -53,6 +53,8 @@ class OverviewCard extends StatelessWidget {
         return ExpectedActivitiesCard(title: item.cardTitle, data: data);
       case 'buy_info':
         return BuyInfoCard(title: item.cardTitle, data: data);
+      case 'run_result':
+        return RunResultCard(title: item.cardTitle, data: data);
       default:
         return Card(
           margin: EdgeInsets.zero,
@@ -70,12 +72,14 @@ class OverviewCard extends StatelessWidget {
 class _OverviewShell extends StatefulWidget {
   final String title;
   final String? badge;
+  final Color? badgeColor;
   final Widget child;
 
   const _OverviewShell({
     required this.title,
     required this.child,
     this.badge,
+    this.badgeColor,
   });
 
   @override
@@ -124,8 +128,12 @@ class _OverviewShellState extends State<_OverviewShell> {
                       padding: const EdgeInsets.only(right: 8),
                       child: Text(
                         widget.badge!,
-                        style:
-                            TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: widget.badgeColor != null
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                            color: widget.badgeColor ?? cs.onSurfaceVariant),
                       ),
                     ),
                   Text(
@@ -829,6 +837,191 @@ class _BuyInfoCardState extends State<BuyInfoCard> {
             '${r['month'] ?? ''} 月',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 运行结果卡片：总体状态摘要 + 各账号成功/失败与失败活动明细。
+class RunResultCard extends StatelessWidget {
+  final String title;
+  final Map<String, dynamic> data;
+
+  const RunResultCard({super.key, required this.title, required this.data});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final okTop = data['ok'] == true;
+    final stopped = data['stopped'] == true;
+    final accounts = _asList(data['accounts']).map(_asMap).toList();
+    final total = (data['account_count'] as num?)?.toInt() ?? accounts.length;
+    final okCount = (data['ok_accounts'] as num?)?.toInt() ??
+        accounts.where((a) => a['ok'] == true).length;
+    final failedCount = total - okCount < 0 ? 0 : total - okCount;
+
+    final String statusLabel;
+    final Color statusColor;
+    if (!okTop) {
+      statusLabel = '异常';
+      statusColor = cs.error;
+    } else if (failedCount > 0) {
+      statusLabel = '部分失败';
+      statusColor = cs.error;
+    } else if (stopped) {
+      statusLabel = '已手动停止';
+      statusColor = Colors.orange.shade700;
+    } else {
+      statusLabel = '全部成功';
+      statusColor = Colors.green.shade700;
+    }
+
+    return _OverviewShell(
+      title: title,
+      badge: statusLabel,
+      badgeColor: statusColor,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              _statChip(context, '账号', '$total', cs.onSurfaceVariant),
+              _statChip(
+                  context,
+                  '成功',
+                  '$okCount',
+                  okCount > 0 ? Colors.green.shade700 : cs.onSurfaceVariant),
+              if (failedCount > 0)
+                _statChip(context, '失败', '$failedCount', cs.error),
+              if (stopped)
+                _statChip(context, '状态', '已停止', Colors.orange.shade700),
+            ],
+          ),
+          if (accounts.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('无账号运行记录',
+                  style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+            ),
+          for (final acc in accounts) _buildAccountRow(context, acc),
+        ],
+      ),
+    );
+  }
+
+  Widget _statChip(
+      BuildContext context, String label, String value, Color color) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('$label ',
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant)),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.bold, color: color)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAccountRow(BuildContext context, Map<String, dynamic> acc) {
+    final cs = Theme.of(context).colorScheme;
+    final ok = acc['ok'] == true;
+    final stopped = acc['stopped'] == true;
+    final activities = _asList(acc['activities']).map(_asMap).toList();
+    final failedActivities =
+        activities.where((a) => a['ok'] != true).toList();
+    final accountError = '${acc['error'] ?? ''}'.trim();
+    final okActs = activities.length - failedActivities.length;
+
+    final Color color;
+    final String label;
+    if (!ok) {
+      color = cs.error;
+      label = '失败';
+    } else if (stopped) {
+      color = Colors.orange.shade700;
+      label = '已停止';
+    } else {
+      color = Colors.green.shade700;
+      label = '成功';
+    }
+
+    final parts = <String>[
+      '活动 ${activities.length} 个',
+      '成功 $okActs',
+      if (failedActivities.isNotEmpty) '失败 ${failedActivities.length}',
+      if (stopped) '已收到停止请求，剩余活动跳过',
+    ];
+
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: cs.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(ok ? Icons.check_circle_outline : Icons.error_outline,
+                  size: 16, color: color),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${acc['account'] ?? '未知账号'}',
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.bold),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  label,
+                  style: TextStyle(
+                      fontSize: 11, color: color, fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              parts.join(' · '),
+              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+            ),
+          ),
+          if (accountError.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(accountError,
+                  style: TextStyle(fontSize: 12, color: cs.error)),
+            ),
+          for (final act in failedActivities)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '• ${act['act'] ?? '未知活动'}：${act['error'] ?? '执行失败'}',
+                style: TextStyle(fontSize: 12, color: cs.error),
+              ),
+            ),
         ],
       ),
     );

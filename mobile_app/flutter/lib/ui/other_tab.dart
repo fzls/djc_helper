@@ -638,7 +638,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 14)),
-                      Text('仅保存在本机，不影响配置文件',
+                      Text('仅本机生效',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(

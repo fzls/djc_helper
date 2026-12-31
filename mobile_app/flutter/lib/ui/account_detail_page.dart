@@ -215,7 +215,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> {
               value: '${ai['account'] ?? ''}',
               digitsOnly: true,
               helper: effectiveLoginMode == 'auto_login'
-                  ? '用于账号密码自动登录；开启公共「手机 QQ 一键授权登录」开关时会先尝试一键授权'
+                  ? '用于账号密码自动登录；开启公共「手机 QQ 一键授权登录」开关时会先尝试一键授权（需在 QQ 页点同意）'
                   : '用于核对一键授权是否登录到同一 QQ，以及一键失败后的账密兜底',
               onChanged: (v) => ai['account'] = v,
             ),

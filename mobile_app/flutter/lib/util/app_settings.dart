@@ -21,7 +21,7 @@ class AppSettings {
   /// 手机端独立的一键登录开关（默认关闭，存本机，不随配置二维码导入导出）。
   /// 与 Python mobile_adapter/qq_login.py 读取的 mobile_one_key_login_enabled 键保持一致。
   static final ValueNotifier<bool> mobileOneKeyLogin =
-      ValueNotifier<bool>(true);
+      ValueNotifier<bool>(false);
 
   static Future<Map<String, dynamic>> _readMap() async {
     try {
@@ -53,7 +53,7 @@ class AppSettings {
       } else {
         themeMode.value = ThemeMode.system;
       }
-      mobileOneKeyLogin.value = raw['mobile_one_key_login_enabled'] != false;
+      mobileOneKeyLogin.value = raw['mobile_one_key_login_enabled'] == true;
     } catch (_) {
       // 读取失败保持默认值
     }

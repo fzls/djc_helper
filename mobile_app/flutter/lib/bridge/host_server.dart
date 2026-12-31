@@ -300,6 +300,10 @@ class HostServer {
       case 'ui.hint':
         webviewHint.value = p['text'] as String? ?? '';
         return true;
+      case 'ui.bringToFront':
+        // 一键授权超时/失败时手机 QQ 授权页可能仍在前台：把本 App 任务切回前台，避免用户看到卡住的同意页
+        unawaited(NativeBridge.bringAppToFront());
+        return true;
       case 'ui.loginContext':
         final active = p['active'] == true;
         loginActive.value = active;

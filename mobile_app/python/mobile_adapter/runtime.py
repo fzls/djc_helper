@@ -905,8 +905,8 @@ def _show_first_run_tips(cfg) -> None:
             util.message_box(
                 "『重要』与个人隐私有关的skey相关说明\n"
                 "1. skey是腾讯QQ系应用的通用鉴权票据，其中可能包含的风险，请搜索《腾讯skey》后自行评估\n"
-                "2. skey有过期时间，目前根据测试来看应该是几个小时到一天。小助手支持手机 QQ 一键登录（默认开启）与账号密码自动登录；"
-                "登录态过期时会显示登录页面，一键授权或完成验证后自动继续\n"
+                "2. skey有过期时间，目前根据测试来看应该是几个小时到一天。小助手支持账号密码自动登录，也可在【公共配置 → 登录】开启手机 QQ 一键授权；"
+                "登录态过期时会自动重新登录，仅在一键授权（需在手机 QQ 授权页点「同意」）或需要验证码时需手动确认\n"
                 "3. 小助手仅在本机使用skey进行必要操作，用于领取各种网页蚊子腿的必要逻辑，不会上传到与此无关的服务器；"
                 "账号配置与登录票据都保存在本机应用数据目录中\n"
                 "4. 如果感觉有风险，请及时停止使用本软件，避免后续问题",
@@ -927,7 +927,7 @@ def _show_first_run_tips(cfg) -> None:
                 "    3. 涉及账号密码，总之很危险<_<\n"
                 "利：\n"
                 "    1. 无需手动操作，一劳永逸\n\n"
-                "若觉得有任何不妥，强烈建议改用「一键登录」模式，无需在配置中保存账号密码",
+                "若觉得有任何不妥，强烈建议改用「一键登录」模式（无需在配置中保存账号密码，但每次需在手机 QQ 授权页点「同意」）",
                 "自动登录须知",
             )
     except Exception as e:  # noqa: BLE001
@@ -2491,6 +2491,15 @@ def cmd_debug_webview_state(params: dict) -> dict:
         return {"ok": False, "error": repr(e)}
 
 
+def cmd_debug_bring_to_front(params: dict) -> dict:
+    """调试：请求 Flutter 宿主把本 App 任务切回前台（验证 ui.bringToFront 链路）。"""
+    try:
+        call("ui.bringToFront", {}, timeout=5)
+        return {"ok": True}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "error": repr(e)}
+
+
 def cmd_debug_overview_preview(params: dict) -> dict:
     """调试用：推送一组概览卡片与分节标题到日志流（mock 或 live 数据），用于不跑活动预览手机概览排版。"""
     import datetime
@@ -2736,6 +2745,7 @@ def register_handlers() -> None:
     bridge.register("debug.hint", cmd_debug_hint)
     bridge.register("debug.installApk", cmd_debug_install_apk)
     bridge.register("debug.overviewPreview", cmd_debug_overview_preview)
+    bridge.register("debug.bringToFront", cmd_debug_bring_to_front)
 
 
 def run_forever() -> None:

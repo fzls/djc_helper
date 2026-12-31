@@ -433,3 +433,10 @@ flutter build appbundle    # 分发
   - **完成通知**：收尾先原位展示完成态约 2.5 秒（岛上有结束态），再移除常驻通知；定时触发或 App 退到后台时投递独立结果通知（静音默认重要度、非 ongoing、autoCancel=false），真机确认需用户手动划掉，且点击可深链打开对应运行详情；前台手动运行不重复发系统通知。
   - **运行记录**：本地 `run_history/` 保留最近 30 次（定时/手动都记，含来源、定时标签、状态、账号成功/失败数、耗时、结果数据与完整日志快照），新增「运行记录」列表（全部/定时/手动筛选）与详情页（元信息 + `RunResultCard` + 当时日志），入口在「后台运行与定时」顶部与日志页工具行；通知点击直达详情。
   - **验证**：Flutter `analyze` 0 问题、32 项单测通过；真机（Xiaomi 15 Ultra / Android 17 / 澎湃 OS 4.0.5，`--debuggable-release`）验证定时触发运行、通知进度刷新、结果通知保留与划掉、通知点击深链详情、运行记录列表/筛选/详情；模拟定时触发使用真实定时 id，历史标签正确显示「定时 · 每天 10:30」。
+
+### 18.1 登录回归修复与通知小图标替换（2026-12-31 晚）
+
+- **一键开关默认值回归**：commit `85f0422a` 曾把本机独立一键开关默认改为开启，导致 `auto_login`（账密自动登录）每次先拉起手机 QQ 授权页 `QuickLoginAuthorityActivity`；该页的「同意」必须用户手动点击（之前真机验证中的“自动完成”是测试脚本用 adb 代点），30 秒超时后虽已回退账密登录成功，但 QQ 授权页仍留在前台，用户看到的就是“卡在同意页不动”。已恢复：本机一键开关默认 `False`（`app_settings.dart` / `qq_login._should_try_one_key`），保持关闭时账密自动登录直接走 WebView 自动填表（实测 12s 完成、全程无 QQ 页）；开启开关或选择「一键登录」模式时仍需在 QQ 页手动点「同意」，30 秒超时自动回退。
+- **超时/停止自动切回 App**：新增 `ui.bringToFront` → `NativeBridge.bringAppToFront` → `MainActivity.bringAppToFront`（使用带 `setPendingIntentCreatorBackgroundActivityStartMode(ALLOW_ALWAYS)` 的 `PendingIntent` 发送，避免 Android 14+ BAL 拦截；`AppTask.moveToFront` 在本机后台不可靠）；`qq_login._try_mobile_one_key` 在等待超时或异常/停止时调用，实测 QQ 页停留 30s 后 33.4s 自动回到 App 并由账密兜底成功（总 44s），不再卡住。旧版遗留：`debug.bringToFront` 可通过 Python 桥接直接验证切前台链路。
+- **通知栏/超级岛小图标**：旧的白色铃铛矢量 `ic_stat_djc.xml` 替换为由应用图标角色生成的单色剪影 PNG（`drawable-{mdpi..xxxhdpi}/ic_stat_djc.png`，24–96px；白底透明，把深色描边/眼睛/嘴转为透明镂空，深色岛上能看出角色眼睛与微笑）；通知栏/常驻实时通知/结果通知共用，真机通知卡片已确认显示角色图标；生成脚本在 `D:/_dev/make_stat_icon.ps1`（源图 `mobile_app/build/icons/app_icon_foreground_1024.png`）。
+- **真机验证**：开关关闭时 `debug.login(auto_login)` 12s 完成无 QQ 页；开关开启时 3.6s 进 QQ 页 → 33.4s 自动切回 App → 44.1s 账密兜底成功；完整手动运行（开关关闭）3 分 29 秒 10/10 成功，通知文案实时刷新为「账号 1/1 · 风之凌殇 · 活动 2/10：DNF地下城与勇士心悦特权专区」，通知栏卡片显示新角色图标、进度条与停止按钮。

@@ -1,6 +1,9 @@
 package com.djchelper.djc_helper_mobile
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
@@ -135,6 +139,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "openBackgroundSettings" -> result.success(openBackgroundSettings())
                 "moveTaskToBack" -> result.success(moveTaskToBack(true))
+                "bringAppToFront" -> result.success(bringAppToFront())
                 "openNotificationSettings" -> result.success(openNotificationSettings())
                 "openBatteryOptimizationSettings" -> result.success(openBatteryOptimizationSettings())
                 "canInstallPackages" -> result.success(canInstallPackages())
@@ -189,6 +194,53 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         stopRunListener = null
         super.onDestroy()
+    }
+
+    private fun bringAppToFront(): Boolean {
+        // 一键授权超时/失败时，手机 QQ 的授权页仍留在前台；把本 App 任务切回前台。
+        // Android 14+ 后台启动 Activity 受 BAL 限制，需要创建 PendingIntent 时就声明
+        // creator 允许后台启动（ALLOW_ALWAYS），再普通 send()；发送时不能临时设置该 mode。
+        return try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val mode = if (Build.VERSION.SDK_INT >= 36) {
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                } else {
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                }
+                val options = ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(mode)
+                    .toBundle()
+                PendingIntent.getActivity(this, 4242, intent, flags, options)
+            } else {
+                PendingIntent.getActivity(this, 4242, intent, flags)
+            }
+            pendingIntent.send()
+            Log.i("DjcNative", "bringAppToFront: pendingIntent sent")
+            true
+        } catch (e: Exception) {
+            Log.w("DjcNative", "bringAppToFront: pendingIntent failed: $e")
+            try {
+                val direct = Intent(this, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                }
+                startActivity(direct)
+                Log.i("DjcNative", "bringAppToFront: startActivity fallback sent")
+                true
+            } catch (e2: Exception) {
+                Log.w("DjcNative", "bringAppToFront: fallback failed: $e2")
+                false
+            }
+        }
     }
 
     private fun isScheduledRunIntent(intent: Intent?): Boolean {

@@ -101,6 +101,11 @@ class NativeBridge {
     return (await _invoke<bool>('moveTaskToBack')) ?? false;
   }
 
+  /// 把本 App 任务切回前台（一键授权超时/失败后收起仍在前台的手机 QQ 授权页）
+  static Future<bool> bringAppToFront() async {
+    return (await _invoke<bool>('bringAppToFront')) ?? false;
+  }
+
   static Future<bool> openNotificationSettings() async {
     return (await _invoke<bool>('openNotificationSettings')) ?? false;
   }

@@ -320,10 +320,10 @@ class QQLogin:
                     with open(path, encoding="utf-8") as f:
                         raw = json.load(f)
                     if isinstance(raw, dict):
-                        return raw.get("mobile_one_key_login_enabled", True) is not False
+                        return raw.get("mobile_one_key_login_enabled", False) is True
             except Exception:  # noqa: BLE001
                 continue
-        return True
+        return False
 
     def _emit_login_context(
         self, active: bool, login_mode: str = "", auto: bool = True, mode_desc: str = "", notify: bool = True
@@ -367,14 +367,19 @@ class QQLogin:
         self._hint("请在手机 QQ 中确认授权登录（完成后自动回到本 App；若跳到浏览器请返回本应用，30 秒未完成将回退）")
         self._emit_login_context(True, login_mode, auto=False, mode_desc="等待QQ授权", notify=False)
         one_key_deadline = time.time() + self.ONE_KEY_WAIT_SECONDS
-        while time.time() < one_key_deadline:
-            _raise_if_stopped()
-            ck = self._read_cookie_map(browser, url="https://qq.com/")
-            if ck.get("skey") and ck.get("uin"):
-                lr.uin = ck.get("uin", "")
-                lr.skey = ck["skey"]
-                break
-            time.sleep(1.0)
+        try:
+            while time.time() < one_key_deadline:
+                _raise_if_stopped()
+                ck = self._read_cookie_map(browser, url="https://qq.com/")
+                if ck.get("skey") and ck.get("uin"):
+                    lr.uin = ck.get("uin", "")
+                    lr.skey = ck["skey"]
+                    break
+                time.sleep(1.0)
+        except Exception:
+            # 停止/异常时 QQ 授权页可能还留在前台，先切回本 App 再交给上层处理
+            self._bring_app_to_front()
+            raise
         if lr.skey and self.account and self.account.isdigit() and self.account not in ("123456789",):
             actual_qq = str(lr.uin)[1:].lstrip("0") if str(lr.uin).startswith("o") else str(lr.uin)
             if actual_qq and actual_qq != self.account:
@@ -384,7 +389,17 @@ class QQLogin:
             self._log(f"一键授权成功拿到票据（uin 尾号 {lr.uin[-4:]}）")
         else:
             self._log("一键授权等待超时未拿到票据")
+            # 超时后手机 QQ 的授权页（QuickLoginAuthorityActivity）仍在最前台，
+            # 若此时回退账密登录，用户会一直看到「同意」页以为卡死；主动把本 App 任务切回前台。
+            self._bring_app_to_front()
         return lr
+
+    def _bring_app_to_front(self) -> None:
+        """把本 App 任务切回前台（用于一键授权超时/失败后收起仍停留在前台的手机 QQ 授权页）。"""
+        try:
+            call("ui.bringToFront", {}, timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _try_one_key(self, browser: MobileBrowser) -> str:
         """通过 wtloginmqq 拉起手机 QQ 一键授权；QQ 回调 djcmobile:// 后由 Flutter 载入 https 回调页完成登录。"""

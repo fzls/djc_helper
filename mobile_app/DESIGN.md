@@ -453,3 +453,15 @@ flutter build appbundle    # 分发
   - adb 写 `enabled_accessibility_services` + `accessibility_enabled` 首次被系统忽略，重写后生效，`dumpsys accessibility` 确认 `Bound services:{Service[label=小助手·QQ授权页自动点击...]}`，logcat `DjcAutoClick: service connected`；
   - App 权限卡片正确显示「QQ 授权页自动点击已开启」；
   - `debug.login` 端到端 ×2（大号 11.9s / 二号账号 14.4s）：QQ 当前对两账号均处于**免确认状态**（此前手动同意过），授权页不再出现、直接回跳拿票——全自动链路整体打通；「授权页出现 → 服务自动点同意」分支因 QQ 免确认暂未自然触发，节点匹配逻辑已按真机 dump 校验，待 QQ 授权记录过期后由日志 `DjcAutoClick` 自然验证。
+
+### 18.3 iOS 灵动岛 Live Activities（2027-01-01）
+
+- **需求**：对齐 Android 超级岛体验——iOS 16.1+ 灵动岛/锁屏展示运行状态（账号 x/y · 当前活动 · 进度 · 已用时），运行结束切完成态，定时/后台结束时另发结果通知（点击打开运行详情）。
+- **实现**：
+  - **Widget Extension**：`add_ios_widget_extension.py`（幂等）向 `Runner.xcodeproj/project.pbxproj` 注入 `DjcRunWidget` app-extension target（pbxproj 各 section 补齐 + Runner 的 Embed App Extensions phase 与 target 依赖 + `-weak_framework ActivityKit`）。改动 extension 结构（新增 swift/资源/构建设置）时改脚本重跑，不要手改 pbxproj（下次重跑脚本会因幂等跳过而丢失手改）。
+  - **共享属性**：`ios/DjcRunWidget/DjcRunAttributes.swift` 同时编入 Runner 与 Extension（ContentState: statusText/shortText/progress/updatedAt；startedAt 计时器）。
+  - **岛 UI**：`DjcRunLiveActivity.swift`——DynamicIsland compact（figure.run + shortText）/expanded（标题 + 已用时计时器 + 状态文案 + 进度条）/minimal + 锁屏视图；`widgetURL = djcmobile://run` 点击回 App（复用既有 scheme）。
+  - **Runner 管理**：`DjcLiveActivityManager.swift`（iOS 16.2+；`Activity.request(content:)` API；finish 先完成态保留 2.5s 再 `.after` 移除，对齐 Android 完成态展示；`notifyResult` 时发本地结果通知，userInfo 带 `djc_run_record_id`，`AppDelegate` 的 `UNUserNotificationCenterDelegate.didReceive` 点击后经 `consumeOpenRunHistory` 通知 Flutter 打开运行详情）。
+  - **通道复用**：Dart 零改动——`updateRunNotification`/`markRunStopping`/`finishRunService` 三个 MethodChannel 方法 iOS 侧映射到 manager；progress/max 归一为千分比。
+- **系统要求**：iOS 16.2+ 且系统设置开启 Live Activities；15 及以下静默跳过（weak_framework 保证低版本正常启动）。免签侧载（Sideloadly）环境 Live Activities 可用（无需专用 entitlement）。
+- **验证**：Dart analyze/test 全绿；iOS 编译依赖 CI（本地 Windows 无法 xcodebuild），push 后以 `mobile_app_ci.yml` 的 unsigned-ipa 构建结果为准。

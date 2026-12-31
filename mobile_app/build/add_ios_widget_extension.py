@@ -12,17 +12,10 @@ Flutter 模板工程没有该 target，脚本向 project.pbxproj 补齐：
 
 from __future__ import annotations
 
-import io
 import sys
 from pathlib import Path
 
-PBXPROJ = (
-    Path(__file__).resolve().parent.parent
-    / "flutter"
-    / "ios"
-    / "Runner.xcodeproj"
-    / "project.pbxproj"
-)
+PBXPROJ = Path(__file__).resolve().parent.parent / "flutter" / "ios" / "Runner.xcodeproj" / "project.pbxproj"
 
 # 24 位十六进制 ID（D9C0 前缀避免与 Flutter 模板冲突）
 ID_APP_EX = "D9C0A0A00000000000000001"  # FileReference DjcRunWidget.appex
@@ -123,10 +116,10 @@ def inject(text: str) -> str:
     # 6) PBXGroup：主组加 widget group；Products 组加 appex；新 widget group
     text = must_replace(
         text,
-        "\t\t\t\t331C8082294A63A400263BE5 /* RunnerTests */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";",
+        '\t\t\t\t331C8082294A63A400263BE5 /* RunnerTests */,\n\t\t\t);\n\t\t\tsourceTree = "<group>";',
         "\t\t\t\t331C8082294A63A400263BE5 /* RunnerTests */,\n\t\t\t\t"
         + ID_GROUP_WIDGET
-        + " /* DjcRunWidget */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";",
+        + ' /* DjcRunWidget */,\n\t\t\t);\n\t\t\tsourceTree = "<group>";',
         "main group children",
     )
     text = must_replace(
@@ -180,9 +173,7 @@ def inject(text: str) -> str:
     text = must_replace(
         text,
         "\t\t\t\t97C146ED1CF9000F007C117D /* Runner */,\n",
-        "\t\t\t\t97C146ED1CF9000F007C117D /* Runner */,\n\t\t\t\t"
-        + ID_TARGET
-        + " /* DjcRunWidget */,\n",
+        "\t\t\t\t97C146ED1CF9000F007C117D /* Runner */,\n\t\t\t\t" + ID_TARGET + " /* DjcRunWidget */,\n",
         "project targets list",
     )
 
@@ -253,7 +244,11 @@ def inject(text: str) -> str:
         '\t\t\t\tOTHER_LDFLAGS = (\n\t\t\t\t\t"$(inherited)",\n'
         '\t\t\t\t\t"-weak_framework",\n\t\t\t\t\tActivityKit,\n\t\t\t\t);\n'
     )
-    runner_configs = ["97C147061CF9000F007C117D /* Debug */", "97C147071CF9000F007C117D /* Release */", "249021D4217E4FDB00AE95B9 /* Profile */"]
+    runner_configs = [
+        "97C147061CF9000F007C117D /* Debug */",
+        "97C147071CF9000F007C117D /* Release */",
+        "249021D4217E4FDB00AE95B9 /* Profile */",
+    ]
     for cfg in runner_configs:
         start = text.find(f"\t\t{cfg} = {{")
         assert start != -1, f"runner config not found: {cfg}"
@@ -299,16 +294,18 @@ def inject(text: str) -> str:
 """
 
     debug_cfg = config(
-        "Debug", ID_CONFIG_DEBUG, "9740EEB21CF90195004384FC /* Debug.xcconfig */",
-        "\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;\n\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = \"-Onone\";\n",
+        "Debug",
+        ID_CONFIG_DEBUG,
+        "9740EEB21CF90195004384FC /* Debug.xcconfig */",
+        '\t\t\t\tSWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;\n\t\t\t\tSWIFT_OPTIMIZATION_LEVEL = "-Onone";\n',
     )
     release_cfg = config(
-        "Release", ID_CONFIG_RELEASE, "7AFA3C8E1D35360C0083082E /* Release.xcconfig */",
+        "Release",
+        ID_CONFIG_RELEASE,
+        "7AFA3C8E1D35360C0083082E /* Release.xcconfig */",
         "\t\t\t\tSWIFT_COMPILATION_MODE = wholemodule;\n",
     )
-    text = must_replace(
-        text, anchor, debug_cfg + release_cfg + anchor, "XCBuildConfiguration end"
-    )
+    text = must_replace(text, anchor, debug_cfg + release_cfg + anchor, "XCBuildConfiguration end")
 
     # 14) XCConfigurationList
     anchor = "/* End XCConfigurationList section */\n"

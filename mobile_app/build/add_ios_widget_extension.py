@@ -23,11 +23,13 @@ ID_SW_BUNDLE = "D9C0A0A00000000000000002"  # FileReference DjcRunWidgetBundle.sw
 ID_SW_UI = "D9C0A0A00000000000000003"  # FileReference DjcRunLiveActivity.swift
 ID_SW_ATTRS = "D9C0A0A00000000000000004"  # FileReference DjcRunAttributes.swift
 ID_PLIST = "D9C0A0A00000000000000005"  # FileReference Extension Info.plist
+ID_SW_MANAGER = "D9C0A0A00000000000000006"  # FileReference Runner/DjcLiveActivityManager.swift
 ID_BF_BUNDLE = "D9C0B0B00000000000000001"  # bundle.swift in Extension Sources
 ID_BF_UI = "D9C0B0B00000000000000002"  # ui.swift in Extension Sources
 ID_BF_ATTRS_EXT = "D9C0B0B00000000000000003"  # attrs.swift in Extension Sources
 ID_BF_ATTRS_RUNNER = "D9C0B0B00000000000000004"  # attrs.swift in Runner Sources
 ID_BF_APP_EX = "D9C0B0B00000000000000005"  # appex in Embed App Extensions
+ID_BF_MANAGER = "D9C0B0B00000000000000006"  # manager.swift in Runner Sources
 ID_PHASE_SOURCES = "D9C0C0C00000000000000001"
 ID_PHASE_FRAMEWORKS = "D9C0C0C00000000000000002"
 ID_PHASE_RESOURCES = "D9C0C0C00000000000000003"
@@ -60,6 +62,7 @@ def inject(text: str) -> str:
 \t\t{ID_BF_ATTRS_EXT} /* DjcRunAttributes.swift in Sources */ = {{isa = PBXBuildFile; fileRef = {ID_SW_ATTRS} /* DjcRunAttributes.swift */; }};
 \t\t{ID_BF_ATTRS_RUNNER} /* DjcRunAttributes.swift in Sources */ = {{isa = PBXBuildFile; fileRef = {ID_SW_ATTRS} /* DjcRunAttributes.swift */; }};
 \t\t{ID_BF_APP_EX} /* DjcRunWidget.appex in Embed App Extensions */ = {{isa = PBXBuildFile; fileRef = {ID_APP_EX} /* DjcRunWidget.appex */; settings = {{attributes = (RemoveHeadersOnCopy, ); }}; }};
+\t\t{ID_BF_MANAGER} /* DjcLiveActivityManager.swift in Sources */ = {{isa = PBXBuildFile; fileRef = {ID_SW_MANAGER} /* DjcLiveActivityManager.swift */; }};
 """
     text = must_replace(text, anchor, build_files, "PBXBuildFile begin")
 
@@ -210,6 +213,24 @@ def inject(text: str) -> str:
         + ID_BF_ATTRS_RUNNER
         + " /* DjcRunAttributes.swift in Sources */,\n",
         "Runner Sources files",
+    )
+
+    # 10b) Runner：group children 挂 manager fileRef、Sources 编入 manager（Live Activity 管理器属 Runner）
+    text = must_replace(
+        text,
+        "\t\t\t\t74858FAE1ED2DC5600515810 /* AppDelegate.swift */,\n",
+        "\t\t\t\t74858FAE1ED2DC5600515810 /* AppDelegate.swift */,\n\t\t\t\t"
+        + ID_SW_MANAGER
+        + " /* DjcLiveActivityManager.swift */,\n",
+        "Runner group children",
+    )
+    text = must_replace(
+        text,
+        "\t\t\t\t74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,\n",
+        "\t\t\t\t74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,\n\t\t\t\t"
+        + ID_BF_MANAGER
+        + " /* DjcLiveActivityManager.swift in Sources */,\n",
+        "Runner Sources manager",
     )
 
     # 11) PBXTargetDependency

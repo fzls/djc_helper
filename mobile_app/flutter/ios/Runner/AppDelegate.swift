@@ -182,11 +182,10 @@ import UserNotifications
       backgroundTaskId = .invalid
     }
   }
-}
 
-extension AppDelegate: UNUserNotificationCenterDelegate {
-  /// 运行结果本地通知点击：带上记录 id 通知 Flutter 打开对应运行详情（对齐 Android 深链）
-  func userNotificationCenter(
+  /// 运行结果本地通知点击：带上记录 id 通知 Flutter 打开对应运行详情（对齐 Android 深链）。
+  /// FlutterAppDelegate 已遵守 UNUserNotificationCenterDelegate，此处 override 并转发基类。
+  override func userNotificationCenter(
     _ center: UNUserNotificationCenter,
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
@@ -198,6 +197,6 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         channel.invokeMethod("onOpenRunHistory", arguments: nil)
       }
     }
-    completionHandler()
+    super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
   }
 }

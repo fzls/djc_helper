@@ -9,11 +9,13 @@ import UserNotifications
   private var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
   private var runTimerDisabled = false
   private var pendingCallbackUrl: String?
+  private var pendingOpenRunHistoryId: String?
 
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -37,10 +39,50 @@ import UserNotifications
         result(false)
       case "startForegroundService":
         self.beginRunBackgroundTask()
+        if #available(iOS 16.2, *) {
+          DjcLiveActivityManager.shared.start(startedAt: Date())
+        }
         result(true)
       case "stopForegroundService":
         self.endRunBackgroundTask()
         result(true)
+      case "updateRunNotification":
+        // Android 端刷新前台服务通知；iOS 对应刷新灵动岛 Live Activity
+        if #available(iOS 16.2, *) {
+          let args = call.arguments as? [String: Any] ?? [:]
+          let maxVal = (args["max"] as? Int) ?? 1000
+          let progressVal = (args["progress"] as? Int) ?? 0
+          let progress = maxVal > 0 ? Int(progressVal * 1000 / max(1, maxVal)) : 0
+          DjcLiveActivityManager.shared.update(
+            statusText: args["text"] as? String ?? "",
+            shortText: args["shortText"] as? String ?? "运行中",
+            progressPerMille: progress
+          )
+        }
+        result(true)
+      case "markRunStopping":
+        if #available(iOS 16.2, *) {
+          DjcLiveActivityManager.shared.markStopping()
+        }
+        result(true)
+      case "finishRunService":
+        // Android 端收尾（完成态通知 + 结果通知）；iOS 对应结束 Live Activity + 本地结果通知
+        self.endRunBackgroundTask()
+        if #available(iOS 16.2, *) {
+          let args = call.arguments as? [String: Any] ?? [:]
+          DjcLiveActivityManager.shared.finish(
+            notifyResult: (args["notifyResult"] as? Bool) ?? false,
+            title: args["title"] as? String ?? "运行结束",
+            summary: args["summary"] as? String ?? "",
+            shortText: args["shortText"] as? String ?? "",
+            recordId: args["recordId"] as? String ?? ""
+          )
+        }
+        result(true)
+      case "consumeOpenRunHistory":
+        let recordId = pendingOpenRunHistoryId
+        pendingOpenRunHistoryId = nil
+        result(recordId)
       case "getSchedules":
         result("[]")
       case "saveSchedules":
@@ -139,5 +181,23 @@ import UserNotifications
       UIApplication.shared.endBackgroundTask(backgroundTaskId)
       backgroundTaskId = .invalid
     }
+  }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+  /// 运行结果本地通知点击：带上记录 id 通知 Flutter 打开对应运行详情（对齐 Android 深链）
+  func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let recordId = response.notification.request.content.userInfo["djc_run_record_id"] as? String ?? ""
+    if !recordId.isEmpty {
+      pendingOpenRunHistoryId = recordId
+      if let channel = nativeChannel {
+        channel.invokeMethod("onOpenRunHistory", arguments: nil)
+      }
+    }
+    completionHandler()
   }
 }

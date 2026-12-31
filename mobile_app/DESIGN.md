@@ -440,3 +440,16 @@ flutter build appbundle    # 分发
 - **超时/停止自动切回 App**：新增 `ui.bringToFront` → `NativeBridge.bringAppToFront` → `MainActivity.bringAppToFront`（使用带 `setPendingIntentCreatorBackgroundActivityStartMode(ALLOW_ALWAYS)` 的 `PendingIntent` 发送，避免 Android 14+ BAL 拦截；`AppTask.moveToFront` 在本机后台不可靠）；`qq_login._try_mobile_one_key` 在等待超时或异常/停止时调用，实测 QQ 页停留 30s 后 33.4s 自动回到 App 并由账密兜底成功（总 44s），不再卡住。旧版遗留：`debug.bringToFront` 可通过 Python 桥接直接验证切前台链路。
 - **通知栏/超级岛小图标**：旧的白色铃铛矢量 `ic_stat_djc.xml` 替换为由应用图标角色生成的单色剪影 PNG（`drawable-{mdpi..xxxhdpi}/ic_stat_djc.png`，24–96px；白底透明，把深色描边/眼睛/嘴转为透明镂空，深色岛上能看出角色眼睛与微笑）；通知栏/常驻实时通知/结果通知共用，真机通知卡片已确认显示角色图标；生成脚本在 `D:/_dev/make_stat_icon.ps1`（源图 `mobile_app/build/icons/app_icon_foreground_1024.png`）。
 - **真机验证**：开关关闭时 `debug.login(auto_login)` 12s 完成无 QQ 页；开关开启时 3.6s 进 QQ 页 → 33.4s 自动切回 App → 44.1s 账密兜底成功；完整手动运行（开关关闭）3 分 29 秒 10/10 成功，通知文案实时刷新为「账号 1/1 · 风之凌殇 · 活动 2/10：DNF地下城与勇士心悦特权专区」，通知栏卡片显示新角色图标、进度条与停止按钮。
+
+### 18.2 QQ 授权页「同意」自动点击（2027-01-01）
+
+- **需求**：用户要求像 PC 版一样自动点掉 QQ 授权页的「同意」（该页必须人工确认，是全自动登录唯一的人工断点）。
+- **实现**：Android 无障碍服务 `DjcAutoClickService`（AccessibilityService，对齐 PC `enable_auto_click_avatar_in_auto_login` 的自动授权体验）：
+  - 服务配置 `res/xml/djc_auto_click_service_config.xml` 限制 `packageNames=com.tencent.mobileqq`，只收 QQ 窗口事件，不收集不存储屏幕内容；
+  - **时间窗口机制**：`qq_login._enable_consent_auto_click` 在发起一键登录前经 `ui.enableConsentAutoClick` → `MainActivity` 设置静态 `consentWindowUntil`（约 45 秒，重试时刷新）；窗口外任何事件直接忽略，杜绝误点；
+  - 窗口内监听 `com.tencent.open.agent.QuickLoginAuthorityActivity`（真机确认的完整组件名）窗口/内容事件，`findAccessibilityNodeInfosByText("同意")` 后**精确匹配 text/contentDescription 均为「同意」**（真机 dump：Button clickable=true；该页另有「取消/切换账号」），节点不可点沿父链找 clickable，找不到按钮 400ms 重试至多 15 次；点击成功即停，QQ 页自行跳转回 App。
+  - 用户开启入口：`其他功能 → 权限 → QQ 授权页自动点击`（`openAccessibilitySettings` 跳系统无障碍设置；`isAccessibilityServiceEnabled` 用 `ENABLED_ACCESSIBILITY_SERVICES` 检测）；一键开关说明与登录日志提示均已更新。
+- **真机验证**（Xiaomi 15 Ultra / Android 17 / 澎湃 OS 4.0.5）：
+  - adb 写 `enabled_accessibility_services` + `accessibility_enabled` 首次被系统忽略，重写后生效，`dumpsys accessibility` 确认 `Bound services:{Service[label=小助手·QQ授权页自动点击...]}`，logcat `DjcAutoClick: service connected`；
+  - App 权限卡片正确显示「QQ 授权页自动点击已开启」；
+  - `debug.login` 端到端 ×2（大号 11.9s / 二号账号 14.4s）：QQ 当前对两账号均处于**免确认状态**（此前手动同意过），授权页不再出现、直接回跳拿票——全自动链路整体打通；「授权页出现 → 服务自动点同意」分支因 QQ 免确认暂未自然触发，节点匹配逻辑已按真机 dump 校验，待 QQ 授权记录过期后由日志 `DjcAutoClick` 自然验证。

@@ -22,8 +22,13 @@ class MainActivity : FlutterActivity() {
     private var nativeChannel: MethodChannel? = null
     private var pendingCallbackUrl: String? = null
     private var pendingScheduledRun: Boolean = false
+    private var pendingScheduledRunId: String? = null
+    private var pendingOpenRunHistoryId: String? = null
 
     companion object {
+        const val ACTION_OPEN_RUN_HISTORY = "com.djchelper.action.OPEN_RUN_HISTORY"
+        const val EXTRA_RUN_RECORD_ID = "djc_run_record_id"
+
         @Volatile
         private var stopRunListener: (() -> Unit)? = null
 
@@ -56,6 +61,16 @@ class MainActivity : FlutterActivity() {
                     pendingScheduledRun = false
                     result.success(value)
                 }
+                "consumeScheduledRunId" -> {
+                    val value = pendingScheduledRunId
+                    pendingScheduledRunId = null
+                    result.success(value)
+                }
+                "consumeOpenRunHistory" -> {
+                    val value = pendingOpenRunHistoryId
+                    pendingOpenRunHistoryId = null
+                    result.success(value)
+                }
                 "startForegroundService" -> {
                     stopRunListener = {
                         nativeChannel?.invokeMethod("onStopRequested", null)
@@ -66,6 +81,27 @@ class MainActivity : FlutterActivity() {
                 }
                 "stopForegroundService" -> {
                     stopService(Intent(this, DjcRunService::class.java))
+                    result.success(true)
+                }
+                "updateRunNotification" -> {
+                    val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                    DjcRunService.updateNotification(
+                        this,
+                        args["title"] as? String ?: "DNF蚊子腿小助手正在运行",
+                        args["text"] as? String ?: "",
+                        args["shortText"] as? String ?: "运行中",
+                        (args["progress"] as? Number)?.toInt() ?: 0,
+                        (args["max"] as? Number)?.toInt() ?: 1000
+                    )
+                    result.success(true)
+                }
+                "markRunStopping" -> {
+                    DjcRunService.markStopping(this)
+                    result.success(true)
+                }
+                "finishRunService" -> {
+                    val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                    DjcRunService.finish(this, args)
                     result.success(true)
                 }
                 "installApk" -> {
@@ -110,8 +146,11 @@ class MainActivity : FlutterActivity() {
 
         if (isScheduledRunIntent(intent)) {
             pendingScheduledRun = true
+            pendingScheduledRunId = intent?.getStringExtra(ScheduleScheduler.EXTRA_SCHEDULE_ID) ?: ""
             intent?.removeExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN)
+            intent?.removeExtra(ScheduleScheduler.EXTRA_SCHEDULE_ID)
         }
+        handleRunHistoryIntent(intent, notifyDart = false)
         // 闹钟是一次性的：触发后需要重新计算下一次时间；普通启动时也顺带补注册被系统清理的定时
         ScheduleScheduler.rescheduleAll(this)
         handleOneKeyCallbackIntent(intent)
@@ -121,16 +160,30 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (isScheduledRunIntent(intent)) {
+            val scheduleId = intent.getStringExtra(ScheduleScheduler.EXTRA_SCHEDULE_ID) ?: ""
             intent.removeExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN)
+            intent.removeExtra(ScheduleScheduler.EXTRA_SCHEDULE_ID)
             ScheduleScheduler.rescheduleAll(this)
             val channel = nativeChannel
             if (channel != null) {
-                channel.invokeMethod("onScheduledRun", null)
+                channel.invokeMethod("onScheduledRun", scheduleId)
             } else {
                 pendingScheduledRun = true
+                pendingScheduledRunId = scheduleId
             }
         }
+        handleRunHistoryIntent(intent, notifyDart = true)
         handleOneKeyCallbackIntent(intent)
+    }
+
+    private fun handleRunHistoryIntent(intent: Intent?, notifyDart: Boolean) {
+        if (intent == null || !intent.hasExtra(EXTRA_RUN_RECORD_ID)) return
+        val recordId = intent.getStringExtra(EXTRA_RUN_RECORD_ID) ?: ""
+        intent.removeExtra(EXTRA_RUN_RECORD_ID)
+        pendingOpenRunHistoryId = recordId
+        if (notifyDart) {
+            nativeChannel?.invokeMethod("onOpenRunHistory", null)
+        }
     }
 
     override fun onDestroy() {

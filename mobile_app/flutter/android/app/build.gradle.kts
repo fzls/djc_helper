@@ -99,3 +99,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // 1.17.0+ 才提供 NotificationCompat 的实时通知 API（setRequestPromotedOngoing / setShortCriticalText / ProgressStyle）
+    implementation("androidx.core:core-ktx:1.17.0")
+}

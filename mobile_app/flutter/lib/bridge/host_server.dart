@@ -60,6 +60,68 @@ class LogItem {
 }
 
 /// Python 侧通过本地 HTTP JSON-RPC 调用 Flutter 宿主能力。
+/// 把 Python 的 runtime.progress 结构化事件转换为通知标题/正文/短文本/进度
+({String title, String text, String shortText, int progress, int max})
+    buildRunNotificationArgs(Map<String, dynamic> p) {
+  final phase = '${p['phase'] ?? ''}';
+  final account = '${p['account'] ?? ''}'.trim();
+  final idx = (p['account_index'] as num?)?.toInt() ?? 0;
+  final total = (p['account_count'] as num?)?.toInt() ?? 0;
+  final activity = '${p['activity'] ?? ''}'.trim();
+  final actIdx = (p['activity_index'] as num?)?.toInt() ?? 0;
+  final actTotal = (p['activity_count'] as num?)?.toInt() ?? 0;
+  final doneAccounts = (p['done_accounts'] as num?)?.toInt();
+  final progress = ((p['progress'] as num?)?.toInt() ?? 0).clamp(0, 1000);
+
+  String text;
+  var shortText = '运行中';
+  switch (phase) {
+    case 'preparing':
+      text = '正在准备运行…';
+      shortText = '准备中';
+      break;
+    case 'login':
+      if (idx > 0 && total > 0) {
+        text = '正在登录 $idx/$total${account.isEmpty ? '' : '：$account'}';
+        shortText = '登录 $idx/$total';
+      } else {
+        text = '正在登录账号…';
+        shortText = '登录中';
+      }
+      break;
+    case 'post':
+      text = '正在执行收尾流程…';
+      shortText = '收尾中';
+      break;
+    case 'running':
+    default:
+      if (account.isNotEmpty) {
+        text =
+            idx > 0 && total > 0 ? '账号 $idx/$total · $account' : '账号 $account';
+        if (activity.isNotEmpty) {
+          text += actIdx > 0 && actTotal > 0
+              ? ' · 活动 $actIdx/$actTotal：$activity'
+              : ' · $activity';
+        }
+        shortText = idx > 0 && total > 0 ? '$idx/$total 账号' : '运行中';
+      } else if (doneAccounts != null && total > 0) {
+        text = '已完成 $doneAccounts/$total 个账号';
+        shortText = '$doneAccounts/$total 账号';
+      } else {
+        text = '正在运行活动…';
+        shortText = '运行中';
+      }
+      break;
+  }
+  return (
+    title: 'DNF蚊子腿小助手正在运行',
+    text: text,
+    shortText: shortText,
+    progress: progress,
+    max: 1000,
+  );
+}
+
 class HostServer {
   HttpServer? _server;
   int? _pythonPort;
@@ -104,6 +166,8 @@ class HostServer {
   String loginToastMessage = '';
   final List<LogItem> _logBuffer = [];
   String logFilePath = '';
+  double _lastProgressNotifyMs = 0;
+  String _lastProgressPhase = '';
 
   /// 由 WebView 页面注册的实现
   Future<void> Function(String url, String userAgent)? onOpenUrl;
@@ -256,6 +320,9 @@ class HostServer {
           }
         }
         return true;
+      case 'runtime.progress':
+        _handleRunProgress(p);
+        return true;
       case 'runtime.section':
         final title = (p['title'] as String? ?? '').trim();
         if (title.isNotEmpty) {
@@ -344,12 +411,34 @@ class HostServer {
     }
   }
 
+  /// 把 Python 上报的运行进度转换成人话，刷新前台服务实时通知/超级岛与进度条。
+  /// 事件较密时做 700ms 节流，但阶段切换（准备/登录/运行/收尾）总是立即刷新。
+  void _handleRunProgress(Map<String, dynamic> p) {
+    final phase = '${p['phase'] ?? ''}';
+    final now = DateTime.now().millisecondsSinceEpoch.toDouble();
+    if (phase == _lastProgressPhase && now - _lastProgressNotifyMs < 700) {
+      return;
+    }
+    _lastProgressNotifyMs = now;
+    _lastProgressPhase = phase;
+    final args = buildRunNotificationArgs(p);
+    unawaited(NativeBridge.updateRunNotification(
+      title: args.title,
+      text: args.text,
+      shortText: args.shortText,
+      progress: args.progress,
+      max: args.max,
+    ));
+  }
+
   /// 清空界面日志缓冲与概览卡片汇总（重新运行时调用；落盘日志保留并写入分隔标记，方便排查）
   void clearLogs() {
     _logBuffer.clear();
     logs.value = <LogItem>[];
     overviewCards.value = <LogItem>[];
     logClearTick.value++;
+    _lastProgressNotifyMs = 0;
+    _lastProgressPhase = '';
     if (logFilePath.isNotEmpty) {
       try {
         File(logFilePath).writeAsStringSync(

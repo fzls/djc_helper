@@ -6,8 +6,10 @@ import 'package:path_provider/path_provider.dart';
 import '../bridge/native_bridge.dart';
 import '../bridge/python_runtime.dart';
 import '../util/app_settings.dart';
+import '../util/schedule_format.dart';
 import 'config_backups_page.dart';
 import 'config_widgets.dart';
+import 'run_history_page.dart';
 
 class OtherTab extends StatefulWidget {
   final PythonRuntime runtime;
@@ -121,23 +123,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     return '周${names[day - 1]}';
   }
 
-  String _formatSchedule(Map<String, dynamic> schedule) {
-    final hour =
-        ((schedule['hour'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0');
-    final minute =
-        ((schedule['minute'] as num?)?.toInt() ?? 0).toString().padLeft(2, '0');
-    final days = ((schedule['weekdays'] as List?) ?? const [])
-        .map((e) => (e as num).toInt())
-        .toSet();
-    String dayText;
-    if (days.isEmpty || days.length == 7) {
-      dayText = '每天';
-    } else {
-      final sorted = days.toList()..sort();
-      dayText = sorted.map(_weekdayLabel).join('、');
-    }
-    return '$dayText $hour:$minute';
-  }
+  String _formatSchedule(Map<String, dynamic> schedule) =>
+      formatScheduleLabel(schedule);
 
   Future<void> _editSchedule([Map<String, dynamic>? existing]) async {
     var time = TimeOfDay(
@@ -412,6 +399,23 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: const Icon(Icons.history),
+              title: const Text('运行记录', style: TextStyle(fontSize: 14)),
+              subtitle: const Text(
+                '查看最近 30 次运行的结果与当时日志（含定时/手动触发记录）',
+                style: TextStyle(fontSize: 12),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const RunHistoryPage(),
+                ),
+              ),
+            ),
+            const Divider(height: 8),
             const InfoNote(
                 '运行小助手时会自动启用前台服务保持后台运行；通知栏可查看状态并点击「停止」。定时到点会自动启动应用并运行（需保持精确闹钟权限与「显示在其他应用上层」权限）。\n\n小米/Redmi 等机型还需允许自启动、将省电策略设为「无限制」，否则锁屏或切后台后系统可能冻结应用，导致定时延迟或无法自动运行。'),
             ListTile(
@@ -628,7 +632,8 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
             child: Row(
               children: [
                 Icon(Icons.brightness_6_outlined,
-                    size: 20, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    size: 20,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Column(
@@ -643,7 +648,9 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 12,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant)),
                     ],
                   ),
                 ),

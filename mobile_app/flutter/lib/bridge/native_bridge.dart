@@ -27,8 +27,45 @@ class NativeBridge {
     await _invoke<bool>('stopForegroundService');
   }
 
+  /// 运行中刷新实时通知/超级岛上的进度与文案
+  static Future<void> updateRunNotification({
+    required String title,
+    required String text,
+    required String shortText,
+    required int progress,
+    required int max,
+  }) async {
+    await _invoke<bool>('updateRunNotification', {
+      'title': title,
+      'text': text,
+      'shortText': shortText,
+      'progress': progress,
+      'max': max,
+    });
+  }
+
+  /// 请求停止后把常驻通知切到「正在停止」，保持进度条直到运行收尾
+  static Future<void> markRunStopping() async {
+    await _invoke<bool>('markRunStopping');
+  }
+
+  /// 运行收尾：展示完成态并按需投递可划掉的结果通知，随后停止前台服务
+  static Future<void> finishRunService(Map<String, dynamic> payload) async {
+    await _invoke<bool>('finishRunService', payload);
+  }
+
   static Future<bool> consumeScheduledRun() async {
     return (await _invoke<bool>('consumeScheduledRun')) ?? false;
+  }
+
+  /// 本次定时触发对应的定时任务 id（无则返回 null）
+  static Future<String?> consumeScheduledRunId() async {
+    return await _invoke<String>('consumeScheduledRunId');
+  }
+
+  /// 用户点击结果通知后待打开的运行记录 id（消费一次后清空）
+  static Future<String?> consumeOpenRunHistory() async {
+    return await _invoke<String>('consumeOpenRunHistory');
   }
 
   static Future<bool> hasNotificationPermission() async {

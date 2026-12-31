@@ -418,3 +418,18 @@ flutter build appbundle    # 分发
 - **统计与异常**：`DJC_MOBILE_PLATFORM`（android/ios）传给 Python，`_report_usage_info_mobile` 让 `run_system` 上报 Android/iOS；`runtime.start` 顶层未捕获异常额外弹「运行出错」提示框（脱敏后的 traceback 摘要）。
 - **保持不移植/固定项**：公共配置「登录」区仍只暴露一键登录开关（`common.login.enable_auto_click_avatar_in_auto_login`），PC 其余 login 超时/重试/iframe/滑块自动处理字段不映射（移动端固定 300s 扫码/账密等待、30s 一键登录等待、2s 打开页面等待；滑块/选图/短信只做人工提示）；隐藏的 `majieluo*`/`sailiyam*`/`drift*`/`huya_cookie*`/`take_award_34c*` 等配置经核对活动代码已无读取或被注释；手机端仅支持扫码导入配置，不提供手机端生成配置二维码；`guanjia`/`wegame`/`by_hand`、`enable_multiprocessing_login`、PC 专属配置与 Windows 工具按既定限制不迁移。
 - **待验证**：本轮改动后需重打包 Android release APK 做启动/配置页/桥接鉴权真机回归；iOS 原生一键登录回调（`SceneDelegate`/`AppDelegate`/`Info.plist`）尚未经 macOS CI 编译与 iPhone 真机验证；本地分支领先远端 18+ 提交，推送后 CI 才会覆盖近期改动。
+
+## 18. Android 体验反馈清单落地记录（2026-12-31）
+
+> 按用户长反馈清单逐组讨论、确认方案后在 Android 先实现并真机验证；iOS 专属项（灵动岛 Live Activities、推送等）留待 Android 全量收尾后统一处理。
+
+- **第 1~4 组**（提交 `8b630a74` 及之前）：一键登录独立开关与跳回引导、登录场景提示与「回到登录页」、日志简洁色条/前缀切换/Chrome 手势全屏、概览单处数据抽取+原生卡片与汇总弹窗、统一底部操作条（保存配置/保存并运行/停止运行）、两行标题（版本/日期/作者/颜文字）、品牌启动封面、居中轻提示、重跑清日志。
+- **第 5 组**（`99064099`）：账号列表 PC 两行格式（已启用仅名称、未启用「名称（未启用）」、第二行「QQ号（账密/一键）」）+ 顶部「启用 X/Y 个账号」；公共配置「登录」区置顶；权限状态卡片已开启项整行可点跳系统设置；首次启动扫码导入引导（一次）；首次运行完成后 Android 权限提醒（一次）；移动端首次使用须知统一「手机 QQ 一键登录」口径。
+- **第 6 组**（`16234ca1`）：弹窗正文链接可点 +「打开网页」按钮；购买确认 3 秒倒计时；运行结果由 JSON 改为日志流内 `RunResultCard` 结构化卡片 + 摘要行。
+- **第 7 组**（`29d60937`、`2189a8ab`、`33c2877d`）：外观改三档分段胶囊（跟随系统/浅色/深色，默认跟随系统）；PC 示例型文案迁为 `placeholder` 仅空值时浅灰显示，说明型保留 helper。
+- **第 8 组**（`a13a10bf`）与图标（`d53039b9`）：返回键改为最小化到后台（`moveTaskToBack`，根治旧版返回退出后重开卡启动页）；全局 Chrome 式滚动隐藏顶部标题栏/底部操作条/底部 Tab（内层 Tab 与日志工具行保留）；配置基线对比 dirty 标记与「放弃修改」；公共配置/账号详情折叠块吸顶；应用图标替换为 PC 角色 AI 高清重绘 + 淡蓝底板（Android 自适应/legacy、iOS 全尺寸、启动封面）。
+- **第 9 组（本轮）**：
+  - **运行中实时通知/超级岛**：Android 16+ 标准 Live Updates（`POST_PROMOTED_NOTIFICATIONS` + `ProgressStyle` + `setRequestPromotedOngoing` + `setShortCriticalText`）；澎湃 OS 4 真机 `dumpsys notification` 已见 `flags=...|PROMOTED_ONGOING`，状态栏超级岛显示应用图标胶囊；运行中按阶段显示准备/登录 x/y/账号 x/y·账号名·活动 a/b：活动名/收尾，带原生已用时计时与「停止」。旧 Android 退化为普通进度通知。未使用任何厂商私有协议/白名单。
+  - **完成通知**：收尾先原位展示完成态约 2.5 秒（岛上有结束态），再移除常驻通知；定时触发或 App 退到后台时投递独立结果通知（静音默认重要度、非 ongoing、autoCancel=false），真机确认需用户手动划掉，且点击可深链打开对应运行详情；前台手动运行不重复发系统通知。
+  - **运行记录**：本地 `run_history/` 保留最近 30 次（定时/手动都记，含来源、定时标签、状态、账号成功/失败数、耗时、结果数据与完整日志快照），新增「运行记录」列表（全部/定时/手动筛选）与详情页（元信息 + `RunResultCard` + 当时日志），入口在「后台运行与定时」顶部与日志页工具行；通知点击直达详情。
+  - **验证**：Flutter `analyze` 0 问题、32 项单测通过；真机（Xiaomi 15 Ultra / Android 17 / 澎湃 OS 4.0.5，`--debuggable-release`）验证定时触发运行、通知进度刷新、结果通知保留与划掉、通知点击深链详情、运行记录列表/筛选/详情；模拟定时触发使用真实定时 id，历史标签正确显示「定时 · 每天 10:30」。

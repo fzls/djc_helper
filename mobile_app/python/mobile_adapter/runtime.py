@@ -18,6 +18,8 @@ from .platform import _atomic_write_text
 _STATE = {"running": False, "last_result": None, "error": "", "stopping": False}
 _STATE_LOCK = threading.Lock()
 _STOP_EVENT = threading.Event()
+_RUN_PROGRESS_LOCK = threading.Lock()
+_RUN_PROGRESS_STATE = {"total": 0, "index_by_name": {}, "done": 0, "ok": 0}
 
 # 由 Config/AccountConfig 动态生成、无需落盘的字段（与 PC config_ui.remove_dynamic_attrs 对齐并额外清理派生字段）
 _DYNAMIC_ACCOUNT_ATTRS = ("sDjcSign", "sDeviceID", "aes_key", "rsa_public_key_file", "g_tk")
@@ -67,6 +69,22 @@ def _bridge_log(level: str, text: str, timeout: float = 15) -> None:
         call("runtime.log", {"level": level, "text": text}, timeout=timeout)
     except Exception:
         pass
+
+
+def _emit_run_progress(**payload) -> None:
+    """把运行进度推给 Flutter 宿主，用于刷新运行中通知/实时通知（超级岛）与进度条。"""
+    try:
+        call("runtime.progress", payload, timeout=5)
+    except Exception:
+        pass
+
+
+def _run_progress_reset(ready_accounts) -> None:
+    with _RUN_PROGRESS_LOCK:
+        _RUN_PROGRESS_STATE["total"] = len(ready_accounts)
+        _RUN_PROGRESS_STATE["index_by_name"] = {a.name: i for i, a in enumerate(ready_accounts, start=1)}
+        _RUN_PROGRESS_STATE["done"] = 0
+        _RUN_PROGRESS_STATE["ok"] = 0
 
 
 def _has_saved_login(account) -> bool:
@@ -620,8 +638,8 @@ def _ensure_login(account, common_cfg) -> tuple:
     return True, login_msg
 
 
-def _run_one_account(account, common_cfg, buy_info) -> dict:
-    """单账号串行执行其全部活动（多账号之间由线程池并发）。"""
+def _run_one_account(account, common_cfg, buy_info, parallel_mode: bool = False) -> dict:
+    """单账号执行其全部活动；parallel_mode=True 表示与其他账号并发（多账号并发模式）。"""
     import djc_helper
 
     # 每账号独立副本，避免并发修改共享的配置对象
@@ -630,14 +648,50 @@ def _run_one_account(account, common_cfg, buy_info) -> dict:
     buy = copy.deepcopy(buy_info)
     out = {"account": acc.name, "ok": True, "activities": [], "stopped": False}
 
+    with _RUN_PROGRESS_LOCK:
+        total_accounts = int(_RUN_PROGRESS_STATE.get("total") or 0)
+        account_index = int(_RUN_PROGRESS_STATE.get("index_by_name", {}).get(acc.name, 0))
+
     helper = djc_helper.DjcHelper(acc, common, buy)
     acts = helper.get_activity_funcs_to_run(buy)
-    call("runtime.log", {"level": "INFO", "text": f"[{acc.name}] 待运行活动 {len(acts)} 个"}, timeout=30)
-    for act_name, act_func in acts:
+    act_total = len(acts)
+    call("runtime.log", {"level": "INFO", "text": f"[{acc.name}] 待运行活动 {act_total} 个"}, timeout=30)
+    if act_total == 0:
+        _emit_run_progress(
+            phase="running",
+            account=acc.name,
+            account_index=account_index,
+            account_count=total_accounts,
+            progress=(
+                int(((account_index - 1) / max(1, total_accounts)) * 1000)
+                if account_index > 0 and total_accounts > 0
+                else 0
+            ),
+        )
+    for act_i, (act_name, act_func) in enumerate(acts):
         if _STOP_EVENT.is_set():
             out["stopped"] = True
             call("runtime.log", {"level": "WARN", "text": f"[{acc.name}] 收到停止请求，跳过剩余活动"}, timeout=30)
             break
+        if parallel_mode:
+            with _RUN_PROGRESS_LOCK:
+                done_accounts = int(_RUN_PROGRESS_STATE.get("done") or 0)
+            progress_permille = int(done_accounts * 1000 / max(1, total_accounts))
+        else:
+            frac = 0.0
+            if total_accounts > 0 and account_index > 0:
+                frac = ((account_index - 1) + (act_i / max(1, act_total))) / total_accounts
+            progress_permille = int(max(0.0, min(1.0, frac)) * 1000)
+        _emit_run_progress(
+            phase="running",
+            account=acc.name,
+            account_index=account_index,
+            account_count=total_accounts,
+            activity=act_name,
+            activity_index=act_i + 1,
+            activity_count=act_total,
+            progress=progress_permille,
+        )
         call("runtime.log", {"level": "INFO", "text": f"[{acc.name}] 开始活动: {act_name}"}, timeout=30)
         try:
             djc_helper.run_act(acc, common, buy, act_name, act_func.__name__)
@@ -646,6 +700,20 @@ def _run_one_account(account, common_cfg, buy_info) -> dict:
             call("runtime.log", {"level": "ERROR", "text": f"[{acc.name}] 活动 {act_name} 失败: {e}"}, timeout=30)
             out["activities"].append({"act": act_name, "ok": False, "error": str(e)})
     out["ok"] = all(x["ok"] for x in out["activities"]) if out["activities"] else True
+    with _RUN_PROGRESS_LOCK:
+        _RUN_PROGRESS_STATE["done"] = int(_RUN_PROGRESS_STATE.get("done") or 0) + 1
+        if out["ok"]:
+            _RUN_PROGRESS_STATE["ok"] = int(_RUN_PROGRESS_STATE.get("ok") or 0) + 1
+        done_accounts = int(_RUN_PROGRESS_STATE.get("done") or 0)
+    if parallel_mode and total_accounts > 0:
+        _emit_run_progress(
+            phase="running",
+            account="",
+            account_index=0,
+            account_count=total_accounts,
+            done_accounts=done_accounts,
+            progress=int(done_accounts * 1000 / total_accounts),
+        )
     return out
 
 
@@ -1249,6 +1317,32 @@ def _run_accounts_task_parallel(ready_accounts, common_cfg, buy_info, max_worker
                     idx,
                 )
             )
+    total_tasks = len(tasks)
+    total_accounts = len(ready_accounts)
+    total_acts = len(act_defs)
+    progress_done = [0]
+    with _RUN_PROGRESS_LOCK:
+        index_by_name = dict(_RUN_PROGRESS_STATE.get("index_by_name") or {})
+
+    def _emit_task_progress(account_name, act_name, act_i, done_count):
+        _emit_run_progress(
+            phase="running",
+            account=account_name,
+            account_index=int(index_by_name.get(account_name, 0)),
+            account_count=int(total_accounts),
+            activity=act_name,
+            activity_index=act_i + 1,
+            activity_count=int(total_acts),
+            progress=int(done_count * 1000 / max(1, total_tasks)),
+        )
+
+    _emit_run_progress(
+        phase="running",
+        account=ready_accounts[0].name if ready_accounts else "",
+        account_index=1 if ready_accounts else 0,
+        account_count=total_accounts,
+        progress=0,
+    )
 
     def _run_task(account_name, acc, common, buy, act_name, act_func_name, idx):
         entry = {"act": act_name, "ok": True, "_idx": idx}
@@ -1258,7 +1352,13 @@ def _run_accounts_task_parallel(ready_accounts, common_cfg, buy_info, max_worker
                 res = result_map[account_name]
                 res["stopped"] = True
                 res["activities"].append(entry)
+                progress_done[0] += 1
+                done_count = progress_done[0]
+            _emit_task_progress(account_name, act_name, idx, done_count)
             return
+        with result_lock:
+            start_done = progress_done[0]
+        _emit_task_progress(account_name, act_name, idx, start_done)
         _bridge_log("INFO", f"[{account_name}] 开始活动: {act_name}")
         try:
             djc_helper.run_act(acc, common, buy, act_name, act_func_name)
@@ -1267,6 +1367,9 @@ def _run_accounts_task_parallel(ready_accounts, common_cfg, buy_info, max_worker
             _bridge_log("ERROR", f"[{account_name}] 活动 {act_name} 失败: {e}")
         with result_lock:
             result_map[account_name]["activities"].append(entry)
+            progress_done[0] += 1
+            done_count = progress_done[0]
+        _emit_task_progress(account_name, act_name, idx, done_count)
 
     with ThreadPoolExecutor(max_workers=max(1, max_workers), thread_name_prefix="djc-task") as pool:
         futs = [
@@ -1414,6 +1517,7 @@ def _run_accounts(params: dict | None = None) -> dict:
     accounts = _select_accounts(cfg, params)
     if not accounts:
         return {"ok": False, "message": "没有有效账号，请先在配置界面添加账号并登录"}
+    _emit_run_progress(phase="preparing", account_count=len(accounts), progress=0)
     try:
         _report_usage_info_mobile(cfg)
     except Exception as e:  # noqa: BLE001
@@ -1428,6 +1532,13 @@ def _run_accounts(params: dict | None = None) -> dict:
         if _STOP_EVENT.is_set():
             results.append({"account": account.name, "ok": False, "error": "已停止", "activities": []})
             continue
+        _emit_run_progress(
+            phase="login",
+            account=account.name,
+            account_index=idx,
+            account_count=len(accounts),
+            progress=int((idx - 1) * 1000 / max(1, len(accounts))),
+        )
         ok, msg = _ensure_login(account, cfg.common)
         call("runtime.log", {"level": "INFO" if ok else "WARN", "text": f"[{account.name}] {msg}"}, timeout=15)
         if not ok:
@@ -1474,6 +1585,8 @@ def _run_accounts(params: dict | None = None) -> dict:
         return {"ok": False, "message": "所有账号均未完成登录", "accounts": results}
     if _STOP_EVENT.is_set():
         return {"ok": False, "message": "已停止", "accounts": results}
+    _run_progress_reset(ready_accounts)
+    _emit_run_progress(phase="preparing", account_count=len(ready_accounts), progress=0)
 
     # 2) 一次性查询付费信息（与 PC get_user_buy_info(cfg.get_qq_accounts()) 一致）
     qq_accounts = []
@@ -1547,7 +1660,7 @@ def _run_accounts(params: dict | None = None) -> dict:
         run_results = _run_accounts_task_parallel(ready_accounts, cfg.common, buy_info, pool_size)
     else:
         with ThreadPoolExecutor(max_workers=pool_size, thread_name_prefix="djc-acct") as pool:
-            futs = {pool.submit(_run_one_account, a, cfg.common, buy_info): a for a in ready_accounts}
+            futs = {pool.submit(_run_one_account, a, cfg.common, buy_info, True): a for a in ready_accounts}
             for fut in as_completed(futs):
                 a = futs[fut]
                 try:
@@ -1559,6 +1672,7 @@ def _run_accounts(params: dict | None = None) -> dict:
 
     # 5) 全部账号运行完毕后的收尾流程
     if not _STOP_EVENT.is_set():
+        _emit_run_progress(phase="post", progress=1000)
         _run_post_steps(compat_cfg, buy_info)
 
     ok_accounts = sum(1 for r in results if r.get("ok"))

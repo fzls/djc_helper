@@ -14,9 +14,12 @@ import 'ui/config_page.dart';
 import 'ui/config_widgets.dart';
 import 'ui/overview_cards.dart';
 import 'ui/qr_import_page.dart';
+import 'ui/run_history_page.dart';
 import 'ui/save_run_bottom_bar.dart';
 import 'util/ansi_text.dart';
 import 'util/app_settings.dart';
+import 'util/run_history.dart';
+import 'util/schedule_format.dart';
 import 'webview/login_webview.dart';
 
 Future<void> main() async {
@@ -64,7 +67,12 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
       if (call.method == 'onStopRequested') {
         _mainTabsKey.currentState?.stopRunFromExternal();
       } else if (call.method == 'onScheduledRun') {
-        _mainTabsKey.currentState?.startRunFromExternal();
+        final scheduleId =
+            call.arguments is String ? call.arguments as String : null;
+        _mainTabsKey.currentState?.startRunFromExternal(scheduleId: scheduleId);
+      } else if (call.method == 'onOpenRunHistory') {
+        unawaited(_mainTabsKey.currentState?.openRunHistoryFromExternal() ??
+            Future.value());
       }
       return null;
     });
@@ -120,8 +128,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     // 只在确实有登录流程等待回调时才打开 WebView：若用户在授权页停留很久、登录早已超时/结束后才点同意，
     // 迟到的回调不应把 WebView 弹出来无人隐藏（会挡住运行结果界面）
     if (!_host.loginActive.value) {
-      _host.addLog('INFO',
-          '忽略迟到的一键登录回调（当前无登录流程在等待）: ${_shortenUrl(targetUrl)}');
+      _host.addLog(
+          'INFO', '忽略迟到的一键登录回调（当前无登录流程在等待）: ${_shortenUrl(targetUrl)}');
       return;
     }
     _host.addLog('INFO', '收到一键登录回调: ${_shortenUrl(targetUrl)}');
@@ -276,7 +284,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                 child: DefaultTextStyle(
                   style: (Theme.of(context).textTheme.titleLarge ??
                           const TextStyle(fontSize: 20))
-                      .copyWith(color: cs.onSurface, fontWeight: FontWeight.w500),
+                      .copyWith(
+                          color: cs.onSurface, fontWeight: FontWeight.w500),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   child: _buildAppTitle(),
@@ -288,8 +297,7 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                   _host.webviewVisible,
                 ]),
                 builder: (context, _) {
-                  if (!_host.loginActive.value ||
-                      _host.webviewVisible.value) {
+                  if (!_host.loginActive.value || _host.webviewVisible.value) {
                     return const SizedBox.shrink();
                   }
                   return Padding(
@@ -398,10 +406,15 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     _flushOneKeyCallback();
     final scheduledRun = await NativeBridge.consumeScheduledRun();
     if (scheduledRun) {
+      final scheduleId = await NativeBridge.consumeScheduledRunId();
       _host.addLog('INFO', '收到定时运行任务，开始运行小助手...');
-      await _mainTabsKey.currentState?.startRunFromExternal();
+      await _mainTabsKey.currentState
+          ?.startRunFromExternal(scheduleId: scheduleId);
       return;
     }
+    // 若本次是从结果通知点进来的，打开对应运行记录详情
+    unawaited(_mainTabsKey.currentState?.openRunHistoryFromExternal() ??
+        Future.value());
     unawaited(runAutoUpdateCheck(_runtime, _host,
         trigger: 'start', context: context));
     unawaited(_maybeShowFirstRunQrGuide());
@@ -416,7 +429,8 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     final go = await showConfirmDialog(
       ctx,
       title: '从电脑导入已有配置',
-      text: '如果电脑上已经配置过账号，可以在电脑的配置工具点「手机扫码导入配置」，再用本 App 的「扫码导入配置」一扫即可，省去在手机上逐项填写。\n\n即使电脑还没配置过，也可以先在电脑上配好再导入；当然只用手机本身也能完整配置，电脑不是必需的。',
+      text:
+          '如果电脑上已经配置过账号，可以在电脑的配置工具点「手机扫码导入配置」，再用本 App 的「扫码导入配置」一扫即可，省去在手机上逐项填写。\n\n即使电脑还没配置过，也可以先在电脑上配好再导入；当然只用手机本身也能完整配置，电脑不是必需的。',
       confirmText: '去扫码导入',
       cancelText: '稍后自己配',
     );
@@ -527,155 +541,152 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                                   ),
                                 ),
                         ),
-                          // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
-                          // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
-                          Positioned(
-                            left: webviewVisible ? 0 : -10,
-                            top: webviewVisible ? 0 : -10,
-                            width: webviewVisible ? screen.width : 1,
-                            height: webviewVisible ? screen.height : 1,
-                            child: IgnorePointer(
-                              ignoring: !webviewVisible,
-                              child: Column(
-                                children: [
-                                  SizedBox(
-                                    height: webviewVisible
-                                        ? MediaQuery.paddingOf(context).top + 48
-                                        : 0,
-                                    child: webviewVisible
-                                        ? Material(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .primaryContainer,
-                                            child: Padding(
-                                              padding: EdgeInsets.only(
-                                                  top: MediaQuery.paddingOf(
-                                                          context)
-                                                      .top),
-                                              child: Row(
-                                                children: [
-                                                  const SizedBox(width: 12),
-                                                  Expanded(
-                                                    child:
-                                                        ValueListenableBuilder<
-                                                            String>(
-                                                      valueListenable:
-                                                          _host.webviewHint,
-                                                      builder:
-                                                          (context, hint, _) {
-                                                        return ValueListenableBuilder<
-                                                            String>(
-                                                          valueListenable: _host
-                                                              .loginContextLabel,
-                                                          builder: (context,
-                                                              ctxLabel, __) {
-                                                            return Column(
-                                                              mainAxisSize:
-                                                                  MainAxisSize
-                                                                      .min,
-                                                              crossAxisAlignment:
-                                                                  CrossAxisAlignment
-                                                                      .start,
-                                                              mainAxisAlignment:
-                                                                  MainAxisAlignment
-                                                                      .center,
-                                                              children: [
-                                                                Text(
-                                                                  ctxLabel.isEmpty
-                                                                      ? '登录 / 授权'
-                                                                      : ctxLabel,
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                  style:
-                                                                      const TextStyle(
-                                                                    fontSize:
-                                                                        12,
-                                                                    fontWeight:
-                                                                        FontWeight
-                                                                            .bold,
-                                                                  ),
+                        // WebView 常驻（供登录与 Cookie 采集）；登录时铺满全屏供扫码/一键授权/滑块验证，平时缩为 1x1 隐藏。
+                        // 注意保持 LoginWebView 在子树中的位置不变，避免切换可见性时重建导致页面丢失。
+                        Positioned(
+                          left: webviewVisible ? 0 : -10,
+                          top: webviewVisible ? 0 : -10,
+                          width: webviewVisible ? screen.width : 1,
+                          height: webviewVisible ? screen.height : 1,
+                          child: IgnorePointer(
+                            ignoring: !webviewVisible,
+                            child: Column(
+                              children: [
+                                SizedBox(
+                                  height: webviewVisible
+                                      ? MediaQuery.paddingOf(context).top + 48
+                                      : 0,
+                                  child: webviewVisible
+                                      ? Material(
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .primaryContainer,
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                                top: MediaQuery.paddingOf(
+                                                        context)
+                                                    .top),
+                                            child: Row(
+                                              children: [
+                                                const SizedBox(width: 12),
+                                                Expanded(
+                                                  child: ValueListenableBuilder<
+                                                      String>(
+                                                    valueListenable:
+                                                        _host.webviewHint,
+                                                    builder:
+                                                        (context, hint, _) {
+                                                      return ValueListenableBuilder<
+                                                          String>(
+                                                        valueListenable: _host
+                                                            .loginContextLabel,
+                                                        builder: (context,
+                                                            ctxLabel, __) {
+                                                          return Column(
+                                                            mainAxisSize:
+                                                                MainAxisSize
+                                                                    .min,
+                                                            crossAxisAlignment:
+                                                                CrossAxisAlignment
+                                                                    .start,
+                                                            mainAxisAlignment:
+                                                                MainAxisAlignment
+                                                                    .center,
+                                                            children: [
+                                                              Text(
+                                                                ctxLabel.isEmpty
+                                                                    ? '登录 / 授权'
+                                                                    : ctxLabel,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style:
+                                                                    const TextStyle(
+                                                                  fontSize: 12,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .bold,
                                                                 ),
-                                                                Text(
-                                                                  hint.isEmpty
-                                                                      ? '完成后会自动切回应用'
-                                                                      : hint,
-                                                                  maxLines: 1,
-                                                                  overflow:
-                                                                      TextOverflow
-                                                                          .ellipsis,
-                                                                  style:
-                                                                      TextStyle(
-                                                                    fontSize:
-                                                                        11,
-                                                                    fontWeight: hint.isEmpty
-                                                                        ? FontWeight
-                                                                            .normal
-                                                                        : FontWeight
-                                                                            .bold,
-                                                                    color: hint
-                                                                            .isEmpty
-                                                                        ? Theme.of(context)
-                                                                            .colorScheme
-                                                                            .onSurfaceVariant
-                                                                        : Colors
-                                                                            .redAccent,
-                                                                  ),
+                                                              ),
+                                                              Text(
+                                                                hint.isEmpty
+                                                                    ? '完成后会自动切回应用'
+                                                                    : hint,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style:
+                                                                    TextStyle(
+                                                                  fontSize: 11,
+                                                                  fontWeight: hint.isEmpty
+                                                                      ? FontWeight
+                                                                          .normal
+                                                                      : FontWeight
+                                                                          .bold,
+                                                                  color: hint
+                                                                          .isEmpty
+                                                                      ? Theme.of(
+                                                                              context)
+                                                                          .colorScheme
+                                                                          .onSurfaceVariant
+                                                                      : Colors
+                                                                          .redAccent,
                                                                 ),
-                                                              ],
-                                                            );
-                                                          },
-                                                        );
-                                                      },
-                                                    ),
+                                                              ),
+                                                            ],
+                                                          );
+                                                        },
+                                                      );
+                                                    },
                                                   ),
-                                                  TextButton(
-                                                    onPressed: () => _host
-                                                        .webviewVisible
-                                                        .value = false,
-                                                    child: const Text('隐藏到后台'),
-                                                  ),
-                                                ],
-                                              ),
+                                                ),
+                                                TextButton(
+                                                  onPressed: () => _host
+                                                      .webviewVisible
+                                                      .value = false,
+                                                  child: const Text('隐藏到后台'),
+                                                ),
+                                              ],
                                             ),
-                                          )
-                                        : null,
-                                  ),
-                                  Expanded(child: LoginWebView(host: _host)),
-                                ],
-                              ),
+                                          ),
+                                        )
+                                      : null,
+                                ),
+                                Expanded(child: LoginWebView(host: _host)),
+                              ],
                             ),
                           ),
-                          // 新账号/新场景登录开始时在顶栏下方短暂提示约 3.5 秒（IgnorePointer 不拦截任何点击，不遮挡题目）
-                          Positioned(
-                            top: MediaQuery.paddingOf(context).top + 54,
-                            left: 20,
-                            right: 20,
-                            child: IgnorePointer(
-                              child: AnimatedOpacity(
-                                opacity: (_loginToastVisible && webviewVisible)
-                                    ? 1
-                                    : 0,
-                                duration: const Duration(milliseconds: 250),
-                                child: Center(
-                                  child: Material(
-                                    elevation: 8,
-                                    color: Colors.black.withValues(alpha: 0.8),
-                                    borderRadius: BorderRadius.circular(20),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 14, vertical: 8),
-                                      child: Text(
-                                        _host.loginToastMessage,
-                                        textAlign: TextAlign.center,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.bold,
-                                        ),
+                        ),
+                        // 新账号/新场景登录开始时在顶栏下方短暂提示约 3.5 秒（IgnorePointer 不拦截任何点击，不遮挡题目）
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top + 54,
+                          left: 20,
+                          right: 20,
+                          child: IgnorePointer(
+                            child: AnimatedOpacity(
+                              opacity: (_loginToastVisible && webviewVisible)
+                                  ? 1
+                                  : 0,
+                              duration: const Duration(milliseconds: 250),
+                              child: Center(
+                                child: Material(
+                                  elevation: 8,
+                                  color: Colors.black.withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 8),
+                                    child: Text(
+                                      _host.loginToastMessage,
+                                      textAlign: TextAlign.center,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.bold,
                                       ),
                                     ),
                                   ),
@@ -683,88 +694,86 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
                               ),
                             ),
                           ),
-                          // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
-                          // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
-                          if (webviewVisible)
-                            ValueListenableBuilder<String>(
-                              valueListenable: _host.webviewHint,
-                              builder: (context, hint, _) {
-                                if (hint.isEmpty)
-                                  return const SizedBox.shrink();
-                                // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
-                                return Align(
-                                  alignment: const Alignment(0, -0.62),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 20),
-                                    child: Material(
-                                      elevation: 14,
-                                      color: Colors.red.shade700,
-                                      borderRadius: BorderRadius.circular(16),
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                            20, 18, 20, 6),
-                                        child: Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            const Row(
-                                              children: [
-                                                Icon(
-                                                    Icons.warning_amber_rounded,
-                                                    color: Colors.white,
-                                                    size: 34),
-                                                SizedBox(width: 8),
-                                                Expanded(
-                                                  child: Text(
-                                                    '需要您手动完成验证',
-                                                    style: TextStyle(
-                                                        color: Colors.white,
-                                                        fontSize: 20,
-                                                        fontWeight:
-                                                            FontWeight.bold),
-                                                  ),
+                        ),
+                        // 出现滑块/选图/短信验证等需要用户介入时，在屏幕中央弹出醒目警示卡片。
+                        // 卡片之外的区域不拦截触摸，用户可直接操作底层的验证码/登录页面。
+                        if (webviewVisible)
+                          ValueListenableBuilder<String>(
+                            valueListenable: _host.webviewHint,
+                            builder: (context, hint, _) {
+                              if (hint.isEmpty) return const SizedBox.shrink();
+                              // 放在中上部：水平居中且够醒目，同时避免盖住页面下方的验证码题目/图片
+                              return Align(
+                                alignment: const Alignment(0, -0.62),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 20),
+                                  child: Material(
+                                    elevation: 14,
+                                    color: Colors.red.shade700,
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          20, 18, 20, 6),
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Row(
+                                            children: [
+                                              Icon(Icons.warning_amber_rounded,
+                                                  color: Colors.white,
+                                                  size: 34),
+                                              SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  '需要您手动完成验证',
+                                                  style: TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 20,
+                                                      fontWeight:
+                                                          FontWeight.bold),
                                                 ),
-                                              ],
-                                            ),
-                                            const SizedBox(height: 10),
-                                            Text(hint,
-                                                style: const TextStyle(
-                                                    color: Colors.white,
-                                                    fontSize: 16,
-                                                    height: 1.4)),
-                                            Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.end,
-                                              children: [
-                                                TextButton(
-                                                  style: TextButton.styleFrom(
-                                                      foregroundColor:
-                                                          Colors.white),
-                                                  onPressed: () => _host
-                                                      .webviewHint.value = '',
-                                                  child:
-                                                      const Text('知道了，先隐藏提示'),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 10),
+                                          Text(hint,
+                                              style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 16,
+                                                  height: 1.4)),
+                                          Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.end,
+                                            children: [
+                                              TextButton(
+                                                style: TextButton.styleFrom(
+                                                    foregroundColor:
+                                                        Colors.white),
+                                                onPressed: () => _host
+                                                    .webviewHint.value = '',
+                                                child: const Text('知道了，先隐藏提示'),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
                                       ),
                                     ),
                                   ),
-                                );
-                              },
-                            ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                                ),
+                              );
+                            },
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ),
           ),
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -775,27 +784,72 @@ class _MainTabs extends StatefulWidget {
   State<_MainTabs> createState() => _MainTabsState();
 }
 
-class _MainTabsState extends State<_MainTabs> {
+class _MainTabsState extends State<_MainTabs> with WidgetsBindingObserver {
   final GlobalKey<ConfigPageState> _configKey = GlobalKey<ConfigPageState>();
   final ValueNotifier<bool> _configBusy = ValueNotifier<bool>(true);
   final ValueNotifier<bool> _configDirty = ValueNotifier<bool>(false);
   int _index = 0;
   bool _running = false;
   bool _showFullLogPrefix = false;
+  bool _appInBackground = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appInBackground = state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _configBusy.dispose();
     _configDirty.dispose();
     super.dispose();
   }
 
-  Future<void> startRunFromExternal() async {
+  Future<void> startRunFromExternal({String? scheduleId}) async {
     if (!mounted) return;
     setState(() => _index = 1);
     final host = _InheritedHost.of(context);
     final runtime = _InheritedRuntime.of(context);
-    await _startRun(host, runtime, autoSave: true);
+    await _startRun(host, runtime,
+        autoSave: true, scheduled: true, scheduleId: scheduleId);
+  }
+
+  void openRunHistory(String recordId) {
+    if (!mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RunHistoryPage(initialRecordId: recordId),
+      ),
+    );
+  }
+
+  Future<void> openRunHistoryFromExternal() async {
+    if (!mounted) return;
+    final id = await NativeBridge.consumeOpenRunHistory();
+    if (!mounted || id == null || id.isEmpty) return;
+    openRunHistory(id);
+  }
+
+  Future<String> _resolveScheduleLabel(String? scheduleId) async {
+    if (scheduleId == null || scheduleId.isEmpty) return '定时任务';
+    try {
+      final schedules = await NativeBridge.getSchedules();
+      for (final schedule in schedules) {
+        if ('${schedule['id']}' == scheduleId) {
+          return formatScheduleLabel(schedule);
+        }
+      }
+    } catch (_) {}
+    return '定时任务';
   }
 
   Future<void> stopRunFromExternal() async {
@@ -921,7 +975,9 @@ class _MainTabsState extends State<_MainTabs> {
   }
 
   Future<void> _startRun(HostServer host, PythonRuntime runtime,
-      {bool autoSave = true}) async {
+      {bool autoSave = true,
+      bool scheduled = false,
+      String? scheduleId}) async {
     if (_running) return;
     if (autoSave) {
       final configState = _configKey.currentState;
@@ -936,6 +992,9 @@ class _MainTabsState extends State<_MainTabs> {
       }
     }
     if (!mounted) return;
+    final startedAt = DateTime.now();
+    final scheduleLabel =
+        scheduled ? await _resolveScheduleLabel(scheduleId) : '';
     // 每次新运行先清空上一轮界面日志与概览卡片，避免新旧日志混在一起找不到本次起点
     host.clearLogs();
     // 通知权限弹窗不应阻塞运行（iOS 上 requestAuthorization 会等待用户点击；未授权也不影响运行）
@@ -943,11 +1002,14 @@ class _MainTabsState extends State<_MainTabs> {
     await NativeBridge.startRunService();
     if (!mounted) return;
     setState(() => _running = true);
+    Map<String, dynamic>? resultData;
+    String? runError;
     try {
       host.addLog('INFO', '开始运行小助手...');
       final res = await runtime.call('runtime.start');
       if (res is Map) {
         final data = Map<String, dynamic>.from(res);
+        resultData = data;
         host.addCard(
           kind: 'run_result',
           title: '运行结果',
@@ -957,11 +1019,26 @@ class _MainTabsState extends State<_MainTabs> {
         host.addLog('INFO', _formatRunResultSummary(data));
       } else {
         host.addLog('INFO', '运行结果: $res');
+        resultData = <String, dynamic>{'ok': true, 'message': '$res'};
       }
     } catch (e) {
+      runError = '$e';
       host.addLog('ERROR', '运行失败: $e');
     } finally {
-      await NativeBridge.stopRunService();
+      final finishedAt = DateTime.now();
+      // 先抓取本次运行日志快照，再让收尾通知/更新检查往界面写新日志
+      final logSnapshot =
+          host.logs.value.map((item) => stripAnsi(item.text)).join('\n');
+      await _finalizeRun(
+        host: host,
+        startedAt: startedAt,
+        finishedAt: finishedAt,
+        resultData: resultData,
+        runError: runError,
+        scheduled: scheduled,
+        scheduleLabel: scheduleLabel,
+        logSnapshot: logSnapshot,
+      );
       if (mounted) setState(() => _running = false);
       unawaited(
           runAutoUpdateCheck(runtime, host, trigger: 'end', context: context));
@@ -971,13 +1048,109 @@ class _MainTabsState extends State<_MainTabs> {
     }
   }
 
+  /// 运行收尾：保存本地运行记录（最近 30 条，定时/手动都记）→ 展示通知完成态并按需投递结果通知。
+  Future<void> _finalizeRun({
+    required HostServer host,
+    required DateTime startedAt,
+    required DateTime finishedAt,
+    required Map<String, dynamic>? resultData,
+    required String? runError,
+    required bool scheduled,
+    required String scheduleLabel,
+    required String logSnapshot,
+  }) async {
+    final data = resultData;
+    final okTop = data?['ok'] == true;
+    final stopped =
+        data?['stopped'] == true || '${data?['message'] ?? ''}'.trim() == '已停止';
+    final total = (data?['account_count'] as num?)?.toInt() ?? 0;
+    final okCount = (data?['ok_accounts'] as num?)?.toInt() ?? 0;
+    final failed = total - okCount > 0 ? total - okCount : 0;
+    final errorText = runError ??
+        (okTop ? '' : '${data?['message'] ?? data?['error'] ?? ''}'.trim());
+
+    String status;
+    String statusLabel;
+    if (stopped) {
+      status = 'stopped';
+      statusLabel = '已停止';
+    } else if (runError != null || data == null || !okTop) {
+      status = 'failed';
+      statusLabel = '异常';
+    } else if (failed > 0) {
+      status = 'partial';
+      statusLabel = '部分失败';
+    } else {
+      status = 'ok';
+      statusLabel = '全部成功';
+    }
+
+    final durationMs = finishedAt.difference(startedAt).inMilliseconds;
+    final parts = <String>[
+      if (total > 0) '账号 $total 个',
+      if (total > 0) '成功 $okCount',
+      if (failed > 0) '失败 $failed',
+      '耗时 ${formatRunDuration(durationMs)}',
+    ];
+    final summary = parts.join(' · ');
+
+    RunRecord? record;
+    try {
+      record = await RunHistoryStore.saveRun(
+        trigger: scheduled ? 'scheduled' : 'manual',
+        scheduleLabel: scheduleLabel,
+        status: status,
+        summary: summary,
+        startedAt: startedAt,
+        finishedAt: finishedAt,
+        result: data,
+        error: errorText,
+        logText: '$logSnapshot\n\n本次运行$statusLabel（$summary）',
+      );
+    } catch (e) {
+      host.addLog('WARN', '保存运行记录失败: $e');
+    }
+
+    final triggerPrefix = scheduled ? '定时运行' : '运行';
+    final String title;
+    switch (status) {
+      case 'ok':
+        title = '$triggerPrefix完成：全部成功';
+        break;
+      case 'partial':
+        title = '$triggerPrefix完成：部分失败';
+        break;
+      case 'stopped':
+        title = '$triggerPrefix已停止';
+        break;
+      default:
+        title = '$triggerPrefix异常';
+        break;
+    }
+    // 前台手动运行结果已在界面可见，不重复发系统通知；定时触发或 App 退到后台时发结果通知
+    final notifyResult = scheduled || _appInBackground;
+    try {
+      await NativeBridge.finishRunService({
+        'notifyResult': notifyResult,
+        'title': title,
+        'summary': summary,
+        'shortText': statusLabel,
+        'recordId': record?.id ?? '',
+      });
+    } catch (e) {
+      host.addLog('WARN', '收尾通知失败: $e');
+      await NativeBridge.stopRunService();
+    }
+  }
+
   Future<void> _maybeRemindBackgroundPermissions() async {
     if (!await AppSettings.consumeBackgroundPermissionTipOnce()) return;
     if (!mounted) return;
     final go = await showConfirmDialog(
       context,
       title: '后台运行与定时权限',
-      text: '首次运行已完成。如果希望息屏或切到后台后仍能继续运行，或按设定的时间自动定时运行，建议在「其他功能 → 后台运行与定时」开启相关权限（通知、精确闹钟、悬浮窗、忽略电池优化及自启动等）。\n\n是否现在前往设置？',
+      text:
+          '首次运行已完成。如果希望息屏或切到后台后仍能继续运行，或按设定的时间自动定时运行，建议在「其他功能 → 后台运行与定时」开启相关权限（通知、精确闹钟、悬浮窗、忽略电池优化及自启动等）。\n\n是否现在前往设置？',
       confirmText: '去设置',
       cancelText: '稍后再说',
     );
@@ -1007,6 +1180,7 @@ class _MainTabsState extends State<_MainTabs> {
           duration: const Duration(milliseconds: 2200));
     }
     host.addLog('WARN', '请求停止运行...');
+    unawaited(NativeBridge.markRunStopping());
     try {
       final res = await runtime.call('runtime.stop');
       host.addLog('INFO', '停止结果: $res');
@@ -1104,39 +1278,51 @@ class _MainTabsState extends State<_MainTabs> {
                   ),
                 ),
               ),
-                  IconButton(
-                    tooltip: _showFullLogPrefix
-                        ? '当前为完整前缀，点击切换简洁正文'
-                        : '当前为简洁正文，点击显示时间/位置前缀',
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints(minWidth: 34, minHeight: 34),
-                    iconSize: 20,
-                    icon: Icon(
-                      Icons.format_list_bulleted,
-                      color: _showFullLogPrefix
-                          ? Theme.of(context).colorScheme.primary
-                          : Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    onPressed: () => setState(
-                        () => _showFullLogPrefix = !_showFullLogPrefix),
+              IconButton(
+                tooltip: '运行记录',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                iconSize: 20,
+                icon: Icon(Icons.history,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const RunHistoryPage(),
                   ),
-                  ValueListenableBuilder<List<LogItem>>(
-                    valueListenable: host.overviewCards,
-                    builder: (context, cards, _) {
-                      return TextButton(
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                        ),
-                        onPressed: cards.isEmpty
-                            ? null
-                            : () => _showOverviewSummary(context, cards),
-                        child: Text(
-                          '概览${cards.isEmpty ? '' : '(${cards.length})'}',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      );
-                    },
+                ),
+              ),
+              IconButton(
+                tooltip: _showFullLogPrefix
+                    ? '当前为完整前缀，点击切换简洁正文'
+                    : '当前为简洁正文，点击显示时间/位置前缀',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                iconSize: 20,
+                icon: Icon(
+                  Icons.format_list_bulleted,
+                  color: _showFullLogPrefix
+                      ? Theme.of(context).colorScheme.primary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                onPressed: () =>
+                    setState(() => _showFullLogPrefix = !_showFullLogPrefix),
+              ),
+              ValueListenableBuilder<List<LogItem>>(
+                valueListenable: host.overviewCards,
+                builder: (context, cards, _) {
+                  return TextButton(
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    onPressed: cards.isEmpty
+                        ? null
+                        : () => _showOverviewSummary(context, cards),
+                    child: Text(
+                      '概览${cards.isEmpty ? '' : '(${cards.length})'}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  );
+                },
               ),
             ],
           ),

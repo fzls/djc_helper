@@ -106,6 +106,22 @@ class NativeBridge {
     return (await _invoke<bool>('bringAppToFront')) ?? false;
   }
 
+  /// QQ 授权页自动点击的无障碍服务是否已开启
+  static Future<bool> isAccessibilityServiceEnabled() async {
+    return (await _invoke<bool>('isAccessibilityServiceEnabled')) ?? false;
+  }
+
+  /// 打开系统无障碍设置页（用于开启 QQ 授权页自动点击服务）
+  static Future<void> openAccessibilitySettings() async {
+    await _invoke<bool>('openAccessibilitySettings');
+  }
+
+  /// 一键登录发起时打开「同意」自动点击时间窗口；服务未开启返回 false
+  static Future<bool> enableConsentAutoClick({int seconds = 45}) async {
+    return (await _invoke<bool>('enableConsentAutoClick', {'seconds': seconds})) ??
+        false;
+  }
+
   static Future<bool> openNotificationSettings() async {
     return (await _invoke<bool>('openNotificationSettings')) ?? false;
   }

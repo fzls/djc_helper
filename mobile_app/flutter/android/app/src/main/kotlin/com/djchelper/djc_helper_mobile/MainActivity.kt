@@ -140,6 +140,19 @@ class MainActivity : FlutterActivity() {
                 "openBackgroundSettings" -> result.success(openBackgroundSettings())
                 "moveTaskToBack" -> result.success(moveTaskToBack(true))
                 "bringAppToFront" -> result.success(bringAppToFront())
+                "isAccessibilityServiceEnabled" -> result.success(isAccessibilityServiceEnabled())
+                "openAccessibilitySettings" -> {
+                    openAccessibilitySettings()
+                    result.success(true)
+                }
+                "enableConsentAutoClick" -> {
+                    // Dart/Python 发起一键登录时打开自动点击「同意」的时间窗口；
+                    // 服务未开启时返回 false，让上层提示用户去开启
+                    val seconds = ((call.arguments as? Map<*, *>)?.get("seconds") as? Number)?.toInt() ?: 45
+                    val enabled = isAccessibilityServiceEnabled()
+                    if (enabled) DjcAutoClickService.enableWindow(seconds)
+                    result.success(enabled)
+                }
                 "openNotificationSettings" -> result.success(openNotificationSettings())
                 "openBatteryOptimizationSettings" -> result.success(openBatteryOptimizationSettings())
                 "canInstallPackages" -> result.success(canInstallPackages())
@@ -245,6 +258,33 @@ class MainActivity : FlutterActivity() {
 
     private fun isScheduledRunIntent(intent: Intent?): Boolean {
         return intent?.getBooleanExtra(ScheduleScheduler.EXTRA_SCHEDULED_RUN, false) == true
+    }
+
+    /** QQ 授权页自动点击的无障碍服务是否已开启 */
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        return try {
+            val enabled = Settings.Secure.getString(
+                contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            enabled.split(":").any {
+                it.contains("$packageName", ignoreCase = true) &&
+                        it.contains("DjcAutoClickService", ignoreCase = true)
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+            openBackgroundSettings()
+        }
     }
 
     private fun handleOneKeyCallbackIntent(intent: Intent?) {

@@ -82,6 +82,20 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="长时间运行账号自动化任务，保持切后台或息屏时脚本持续执行" />
         </service>
+        <!-- QQ 授权页「同意」自动点击（无障碍服务）：仅监听手机 QQ 事件，
+             只在一键登录发起后的时间窗口内点击授权页「同意」按钮，对齐 PC 版自动授权 -->
+        <service
+            android:name=".DjcAutoClickService"
+            android:exported="false"
+            android:label="@string/auto_click_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/djc_auto_click_service_config" />
+        </service>
 
         <!-- 开机/更新/时间变更后仅重新注册定时任务，不做开机自启运行 -->
         <receiver

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="auto_click_service_label">小助手·QQ授权页自动点击</string>
+    <string name="auto_click_service_summary">在一键登录发起后的短时间内自动点击 QQ 授权页的「同意」，实现全自动授权</string>
+    <string name="auto_click_service_desc">仅在小助手的手机 QQ 一键登录流程发起后约 45 秒内生效：期间检测到 QQ 授权页时自动点击「同意」按钮，其余时间不读取也不操作任何界面。不收集、不存储任何屏幕内容。</string>
+</resources>

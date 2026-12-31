@@ -350,16 +350,30 @@ class QQLogin:
         except Exception:  # noqa: BLE001
             pass
 
+    def _enable_consent_auto_click(self, seconds: int = 45) -> bool:
+        """打开 QQ 授权页「同意」自动点击的时间窗口（需已开启无障碍服务，对齐 PC 自动授权体验）。"""
+        try:
+            call("ui.enableConsentAutoClick", {"seconds": seconds}, timeout=5)
+            return True
+        except Exception:  # noqa: BLE001
+            return False
+
     def _try_mobile_one_key(self, browser: MobileBrowser, login_mode: str) -> LoginResult:
         """拉起手机 QQ 一键授权并等待回跳拿到 skey；超时/账号不符返回空 LoginResult 供调用方回退。"""
         lr = LoginResult()
         one_key_status = "disabled"
+        if self._enable_consent_auto_click(45):
+            self._log("已开启授权页自动点击（约45秒内自动点「同意」，无需手动操作）")
+        else:
+            self._log("提示：可在【其他功能 → 权限】开启「QQ 授权页自动点击」后全自动同意（当前需手动点一次「同意」）")
         for attempt in range(1, 4):
             one_key_status = self._try_one_key(browser)
             self._log(f"一键登录尝试第{attempt}次: {one_key_status}")
             if one_key_status == "onekey_started" or one_key_status.startswith("error:"):
                 break
             time.sleep(1.5)
+            # 重试前顺带刷新窗口，保证 QQ 页出现时窗口仍有效
+            self._enable_consent_auto_click(45)
         if one_key_status != "onekey_started":
             self._log(f"一键授权未能拉起手机 QQ（{one_key_status}）")
             return lr

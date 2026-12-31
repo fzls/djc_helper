@@ -316,7 +316,7 @@ dirty: isDirty('common.multiprocessing_pool_size'),
             builder: (context, enabled, _) => ConfigSwitchTile(
               label: '手机 QQ 一键授权登录',
               subtitle:
-                  '默认关闭（保持关闭时账密自动登录全程自动填表，无需人工操作）。开启后仅影响【账密自动登录】账号：会先拉起手机 QQ 授权页，需在 QQ 页手动点「同意」，约 30 秒未操作自动回退账密并返回 App；【一键登录】账号始终优先尝试一键授权（同样需在 QQ 页点同意）。首次使用若跳浏览器未回跳，请点下方「回跳权限设置引导」做一次授权',
+                  '默认关闭（保持关闭时账密自动登录全程自动填表，无需人工操作）。开启后仅影响【账密自动登录】账号：会先拉起手机 QQ 授权页并自动点「同意」（需在【其他功能 → 权限】开启「QQ 授权页自动点击」；未开启时需手动点一次「同意」，约 30 秒未操作自动回退账密并返回 App）；【一键登录】账号始终优先尝试一键授权。首次使用若跳浏览器未回跳，请点下方「回跳权限设置引导」做一次授权',
               value: enabled,
               onChanged: (v) async {
                 await AppSettings.setMobileOneKeyLogin(v);

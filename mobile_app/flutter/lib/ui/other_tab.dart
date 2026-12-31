@@ -30,6 +30,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
   bool _notifGranted = true;
   bool _ignoringBatteryOptimizations = true;
   bool _overlayGranted = true;
+  bool _accessibilityEnabled = false;
   bool _scheduleLoaded = false;
 
   JsonMap get _links => asJsonMap(widget.meta['externalLinks']);
@@ -62,6 +63,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     final notifGranted = await NativeBridge.hasNotificationPermission();
     final ignoringBattery = await NativeBridge.isIgnoringBatteryOptimizations();
     final overlayGranted = await NativeBridge.canDrawOverlays();
+    final accessibilityEnabled = await NativeBridge.isAccessibilityServiceEnabled();
     if (!mounted) return;
     setState(() {
       _schedules = schedules;
@@ -69,6 +71,7 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
       _notifGranted = notifGranted;
       _ignoringBatteryOptimizations = ignoringBattery;
       _overlayGranted = overlayGranted;
+      _accessibilityEnabled = accessibilityEnabled;
       _scheduleLoaded = true;
     });
   }
@@ -78,12 +81,14 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     final notifGranted = await NativeBridge.hasNotificationPermission();
     final ignoringBattery = await NativeBridge.isIgnoringBatteryOptimizations();
     final overlayGranted = await NativeBridge.canDrawOverlays();
+    final accessibilityEnabled = await NativeBridge.isAccessibilityServiceEnabled();
     if (!mounted) return;
     setState(() {
       _exactGranted = exactGranted;
       _notifGranted = notifGranted;
       _ignoringBatteryOptimizations = ignoringBattery;
       _overlayGranted = overlayGranted;
+      _accessibilityEnabled = accessibilityEnabled;
     });
   }
 
@@ -539,6 +544,39 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
               ),
               onTap: () async {
                 await NativeBridge.openOverlaySettings();
+                await _refreshPermissions();
+              },
+            ),
+            ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: Icon(
+                _accessibilityEnabled
+                    ? Icons.touch_app
+                    : Icons.touch_app_outlined,
+                color: _accessibilityEnabled ? Colors.green : Colors.orange,
+              ),
+              title: Text(
+                  _accessibilityEnabled
+                      ? 'QQ 授权页自动点击已开启'
+                      : 'QQ 授权页自动点击未开启',
+                  style: const TextStyle(fontSize: 14)),
+              subtitle: Text(
+                _accessibilityEnabled
+                    ? '一键登录的「同意」按钮将自动点击（仅登录发起后约 45 秒内生效，其余时间不监听任何界面）'
+                    : '开启无障碍服务后，一键授权会自动点「同意」实现全自动登录；服务只监听手机 QQ，不读取其他界面内容',
+                style: const TextStyle(fontSize: 12),
+              ),
+              trailing: _permissionTrailing(
+                _accessibilityEnabled,
+                '去开启',
+                () async {
+                  await NativeBridge.openAccessibilitySettings();
+                  await _refreshPermissions();
+                },
+              ),
+              onTap: () async {
+                await NativeBridge.openAccessibilitySettings();
                 await _refreshPermissions();
               },
             ),

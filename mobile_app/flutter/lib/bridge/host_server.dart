@@ -304,6 +304,11 @@ class HostServer {
         // 一键授权超时/失败时手机 QQ 授权页可能仍在前台：把本 App 任务切回前台，避免用户看到卡住的同意页
         unawaited(NativeBridge.bringAppToFront());
         return true;
+      case 'ui.enableConsentAutoClick':
+        // 发起一键登录前打开自动点击「同意」的时间窗口（需已开启无障碍服务）
+        final seconds = (p['seconds'] as num?)?.toInt() ?? 45;
+        unawaited(NativeBridge.enableConsentAutoClick(seconds: seconds));
+        return true;
       case 'ui.loginContext':
         final active = p['active'] == true;
         loginActive.value = active;

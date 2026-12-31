@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- QQ 授权页自动点击服务配置：
+     只监听手机 QQ（com.tencent.mobileqq）的窗口事件，用于在一键登录流程发起后的
+     时间窗口内自动点击授权页的「同意」按钮（对齐 PC 版自动授权体验）。 -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canRetrieveWindowContent="true"
+    android:packageNames="com.tencent.mobileqq"
+    android:notificationTimeout="100"
+    android:summary="@string/auto_click_service_summary"
+    android:description="@string/auto_click_service_desc" />

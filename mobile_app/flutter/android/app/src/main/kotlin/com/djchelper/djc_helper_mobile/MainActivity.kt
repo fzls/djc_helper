@@ -98,6 +98,8 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "openBackgroundSettings" -> result.success(openBackgroundSettings())
+                "openNotificationSettings" -> result.success(openNotificationSettings())
+                "openBatteryOptimizationSettings" -> result.success(openBatteryOptimizationSettings())
                 "canInstallPackages" -> result.success(canInstallPackages())
                 "getAndroidSdkInt" -> result.success(Build.VERSION.SDK_INT)
                 "openDefaultLinksSettings" -> result.success(openDefaultLinksSettings())
@@ -235,6 +237,29 @@ class MainActivity : FlutterActivity() {
                 Uri.parse("package:$packageName")
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             startActivity(intent)
+        } catch (_: Exception) {
+            openBackgroundSettings()
+        }
+    }
+
+    private fun openNotificationSettings(): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            openBackgroundSettings()
+        }
+    }
+
+    private fun openBatteryOptimizationSettings(): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+            true
         } catch (_: Exception) {
             openBackgroundSettings()
         }

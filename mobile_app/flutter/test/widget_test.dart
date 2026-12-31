@@ -85,9 +85,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('共 2 个账号'), findsOneWidget);
+    expect(find.text('启用 1/2 个账号'), findsOneWidget);
     expect(find.text('风之凌殇'), findsOneWidget);
-    expect(find.text('小号一号'), findsOneWidget);
+    expect(find.text('1054073896（账密）'), findsOneWidget);
+    expect(find.text('小号一号（未启用）'), findsOneWidget);
+    expect(find.text('123456（一键）'), findsOneWidget);
     expect(find.text('账号'), findsOneWidget);
     expect(find.text('公共配置'), findsOneWidget);
     expect(find.text('付费相关'), findsOneWidget);
@@ -95,10 +97,13 @@ void main() {
     expect(find.text('扫码导入配置'), findsOneWidget);
     expect(find.text('保存并运行'), findsOneWidget);
 
-    // 切换标签到公共配置
+    // 切换标签到公共配置：「登录」区块排在最前面
     await tester.tap(find.text('公共配置'));
     await tester.pumpAndSettle();
+    expect(find.text('登录'), findsOneWidget);
     expect(find.text('角色绑定与同步'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('登录')).dy,
+        lessThan(tester.getTopLeft(find.text('角色绑定与同步')).dy));
 
     // 切回账号页并点击「保存并运行」
     await tester.tap(find.text('账号'));

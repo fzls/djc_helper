@@ -29,6 +29,7 @@ class CommonConfigTab extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.only(top: 6, bottom: 24),
       children: [
+        _buildLoginSection(context, common),
         SectionCard(
           title: '角色绑定与同步',
           child: Column(
@@ -254,7 +255,6 @@ class CommonConfigTab extends StatelessWidget {
             ],
           ),
         ),
-        _buildLoginSection(context, common),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: Text(

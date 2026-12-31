@@ -298,10 +298,18 @@ class ConfigPageState extends State<ConfigPage>
   Widget _buildAccountsTab() {
     final accounts = ensureList(_raw, 'account_configs');
     final defaultAccount = '${_meta['defaultAccount'] ?? '123456789'}';
-    final loginModeLabels = <String, String>{};
-    for (final raw in ((_meta['accountLoginModes'] as List?) ?? const [])) {
-      final item = asJsonMap(raw);
-      loginModeLabels['${item['value'] ?? ''}'] = '${item['label'] ?? ''}';
+    final enabledCount = accounts
+        .where((raw) => asJsonMap(raw)['enable'] == true)
+        .length;
+    String shortLoginMode(String mode) {
+      switch (mode == 'by_hand' ? 'qr_login' : mode) {
+        case 'auto_login':
+          return '账密';
+        case 'qr_login':
+          return '一键';
+        default:
+          return mode;
+      }
     }
 
     return ListView(
@@ -343,7 +351,7 @@ class ConfigPageState extends State<ConfigPage>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '共 ${accounts.length} 个账号',
+                  '启用 $enabledCount/${accounts.length} 个账号',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       color: Theme.of(context).colorScheme.onSurfaceVariant),
@@ -371,23 +379,17 @@ class ConfigPageState extends State<ConfigPage>
           final ai = asJsonMap(acc['account_info']);
           final name = '${acc['name'] ?? ''}';
           final enabled = acc['enable'] == true;
-          final loginMode = '${acc['login_mode'] ?? 'qr_login'}';
-          final modeLabel = loginModeLabels[
-                  loginMode == 'by_hand' ? 'qr_login' : loginMode] ??
-              loginMode;
+          final modeLabel = shortLoginMode('${acc['login_mode'] ?? 'qr_login'}');
           final qq = '${ai['account'] ?? ''}';
-          final qqText = qq.isEmpty || qq == defaultAccount ? '' : ' · QQ $qq';
+          final displayName = name.isEmpty ? '（未命名账号）' : name;
+          final secondLine = qq.isEmpty || qq == defaultAccount
+              ? modeLabel
+              : '$qq（$modeLabel）';
           return Card(
             margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: ListTile(
-              leading: Icon(
-                enabled ? Icons.account_circle : Icons.person_off_outlined,
-                color: enabled
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.outline,
-              ),
-              title: Text(name.isEmpty ? '（未命名账号）' : name),
-              subtitle: Text('${enabled ? '已启用' : '未启用'} · $modeLabel$qqText'),
+              title: Text(enabled ? displayName : '$displayName（未启用）'),
+              subtitle: Text(secondLine),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _openAccount(acc),
             ),

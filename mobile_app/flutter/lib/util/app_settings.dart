@@ -73,4 +73,20 @@ class AppSettings {
     await _mergeSave({'mobile_one_key_guide_shown': true});
     return true;
   }
+
+  /// 首次启动时的「扫码导入配置」引导：只弹一次
+  static Future<bool> consumeFirstRunQrGuideOnce() async {
+    final raw = await _readMap();
+    if (raw['first_run_qr_guide_shown'] == true) return false;
+    await _mergeSave({'first_run_qr_guide_shown': true});
+    return true;
+  }
+
+  /// 首次运行完成后的后台/定时权限提醒：只弹一次
+  static Future<bool> consumeBackgroundPermissionTipOnce() async {
+    final raw = await _readMap();
+    if (raw['background_permission_tip_shown'] == true) return false;
+    await _mergeSave({'background_permission_tip_shown': true});
+    return true;
+  }
 }

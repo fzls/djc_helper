@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,9 @@ import 'bridge/native_bridge.dart';
 import 'bridge/python_runtime.dart';
 import 'ui/center_toast.dart';
 import 'ui/config_page.dart';
+import 'ui/config_widgets.dart';
 import 'ui/overview_cards.dart';
+import 'ui/qr_import_page.dart';
 import 'ui/save_run_bottom_bar.dart';
 import 'util/ansi_text.dart';
 import 'util/app_settings.dart';
@@ -322,6 +325,30 @@ class _DjcHelperAppState extends State<DjcHelperApp> {
     }
     unawaited(runAutoUpdateCheck(_runtime, _host,
         trigger: 'start', context: context));
+    unawaited(_maybeShowFirstRunQrGuide());
+  }
+
+  Future<void> _maybeShowFirstRunQrGuide() async {
+    if (!await AppSettings.consumeFirstRunQrGuideOnce()) return;
+    // 稍等片刻，避免与启动时的更新提示/首次运行提示同时抢屏
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    final ctx = _navigatorKey.currentContext;
+    if (!mounted || ctx == null) return;
+    final go = await showConfirmDialog(
+      ctx,
+      title: '从电脑导入已有配置',
+      text: '如果电脑上已经配置过账号，可以在电脑的配置工具点「手机扫码导入配置」，再用本 App 的「扫码导入配置」一扫即可，省去在手机上逐项填写。\n\n即使电脑还没配置过，也可以先在电脑上配好再导入；当然只用手机本身也能完整配置，电脑不是必需的。',
+      confirmText: '去扫码导入',
+      cancelText: '稍后自己配',
+    );
+    if (go && mounted) {
+      final navCtx = _navigatorKey.currentContext;
+      if (navCtx != null) {
+        await Navigator.of(navCtx).push<String>(
+          MaterialPageRoute<String>(builder: (_) => const QrImportPage()),
+        );
+      }
+    }
   }
 
   void _showLoginToastBriefly() {
@@ -816,6 +843,24 @@ class _MainTabsState extends State<_MainTabs> {
       if (mounted) setState(() => _running = false);
       unawaited(
           runAutoUpdateCheck(runtime, host, trigger: 'end', context: context));
+      if (Platform.isAndroid) {
+        unawaited(_maybeRemindBackgroundPermissions());
+      }
+    }
+  }
+
+  Future<void> _maybeRemindBackgroundPermissions() async {
+    if (!await AppSettings.consumeBackgroundPermissionTipOnce()) return;
+    if (!mounted) return;
+    final go = await showConfirmDialog(
+      context,
+      title: '后台运行与定时权限',
+      text: '首次运行已完成。如果希望息屏或切到后台后仍能继续运行，或按设定的时间自动定时运行，建议在「其他功能 → 后台运行与定时」开启相关权限（通知、精确闹钟、悬浮窗、忽略电池优化及自启动等）。\n\n是否现在前往设置？',
+      confirmText: '去设置',
+      cancelText: '稍后再说',
+    );
+    if (go && mounted) {
+      await NativeBridge.openBackgroundSettings();
     }
   }
 

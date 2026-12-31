@@ -85,6 +85,16 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
     });
   }
 
+  /// 权限卡片右侧：未开启显示授权按钮，已开启显示「可点击跳转设置」图标
+  Widget _permissionTrailing(
+      bool granted, String buttonLabel, Future<void> Function() onEnable) {
+    if (granted) {
+      return Icon(Icons.open_in_new,
+          size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant);
+    }
+    return OutlinedButton(onPressed: onEnable, child: Text(buttonLabel));
+  }
+
   Future<void> _saveSchedules(List<Map<String, dynamic>> schedules) async {
     final exactGranted = await NativeBridge.saveSchedules(schedules);
     if (!mounted) return;
@@ -417,15 +427,18 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                 _exactGranted ? '定时任务将由系统精确触发' : '未授权时定时可能延迟，请开启「闹钟和提醒」权限',
                 style: const TextStyle(fontSize: 12),
               ),
-              trailing: _exactGranted
-                  ? null
-                  : OutlinedButton(
-                      onPressed: () async {
-                        await NativeBridge.openExactAlarmSettings();
-                        await _refreshPermissions();
-                      },
-                      child: const Text('去开启'),
-                    ),
+              trailing: _permissionTrailing(
+                _exactGranted,
+                '去开启',
+                () async {
+                  await NativeBridge.openExactAlarmSettings();
+                  await _refreshPermissions();
+                },
+              ),
+              onTap: () async {
+                await NativeBridge.openExactAlarmSettings();
+                await _refreshPermissions();
+              },
             ),
             ListTile(
               dense: true,
@@ -442,15 +455,20 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                 _notifGranted ? '运行时常驻通知可用' : '未开启时无法在通知栏查看运行状态与停止按钮',
                 style: const TextStyle(fontSize: 12),
               ),
-              trailing: _notifGranted
-                  ? null
-                  : OutlinedButton(
-                      onPressed: () async {
-                        await NativeBridge.requestNotificationPermission();
-                        await _refreshPermissions();
-                      },
-                      child: const Text('去开启'),
-                    ),
+              trailing: _permissionTrailing(
+                _notifGranted,
+                '去开启',
+                () async {
+                  await NativeBridge.requestNotificationPermission();
+                  await _refreshPermissions();
+                },
+              ),
+              onTap: _notifGranted
+                  ? NativeBridge.openNotificationSettings
+                  : () async {
+                      await NativeBridge.requestNotificationPermission();
+                      await _refreshPermissions();
+                    },
             ),
             ListTile(
               dense: true,
@@ -473,15 +491,20 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                     : '锁屏/切后台后可能被系统冻结，导致定时不触发',
                 style: const TextStyle(fontSize: 12),
               ),
-              trailing: _ignoringBatteryOptimizations
-                  ? null
-                  : OutlinedButton(
-                      onPressed: () async {
-                        await NativeBridge.requestIgnoreBatteryOptimizations();
-                        await _refreshPermissions();
-                      },
-                      child: const Text('去忽略'),
-                    ),
+              trailing: _permissionTrailing(
+                _ignoringBatteryOptimizations,
+                '去忽略',
+                () async {
+                  await NativeBridge.requestIgnoreBatteryOptimizations();
+                  await _refreshPermissions();
+                },
+              ),
+              onTap: _ignoringBatteryOptimizations
+                  ? NativeBridge.openBatteryOptimizationSettings
+                  : () async {
+                      await NativeBridge.requestIgnoreBatteryOptimizations();
+                      await _refreshPermissions();
+                    },
             ),
             ListTile(
               dense: true,
@@ -502,15 +525,18 @@ class _OtherTabState extends State<OtherTab> with WidgetsBindingObserver {
                     : '未授权时系统会拦截后台拉起界面，导致定时无法自动运行（对应「后台弹出界面」权限）',
                 style: const TextStyle(fontSize: 12),
               ),
-              trailing: _overlayGranted
-                  ? null
-                  : OutlinedButton(
-                      onPressed: () async {
-                        await NativeBridge.openOverlaySettings();
-                        await _refreshPermissions();
-                      },
-                      child: const Text('去开启'),
-                    ),
+              trailing: _permissionTrailing(
+                _overlayGranted,
+                '去开启',
+                () async {
+                  await NativeBridge.openOverlaySettings();
+                  await _refreshPermissions();
+                },
+              ),
+              onTap: () async {
+                await NativeBridge.openOverlaySettings();
+                await _refreshPermissions();
+              },
             ),
             ListTile(
               dense: true,

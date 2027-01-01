@@ -29,9 +29,10 @@ void main() {
     expect(find.textContaining('Python'), findsNothing);
 
     // 顶部标题无「（移动端）」后缀，且版本副行出现作者与颜文字；等待配置页完成加载
+    // 第 5 组起顶部计数为「启用 X/Y 个账号」（0 账号时为「启用 0/0 个账号」）
     await _pumpUntilFound(
       tester,
-      find.text('共 0 个账号'),
+      find.text('启用 0/0 个账号'),
       timeout: const Duration(seconds: 120),
       description: '等待配置页加载完成（Python 就绪）',
     );

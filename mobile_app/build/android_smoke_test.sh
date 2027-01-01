@@ -58,7 +58,7 @@ if [ "${TEST_RC:-0}" != "0" ]; then
   echo "=== smoke test failed, dumping device diagnostics ==="
   echo "--- APK assets (app.zip/libpython) ---"
   unzip -l "$APK" 2>/dev/null | grep -E "assets/app.zip|libpython" || true
-  echo "--- logcat (djc/serious/python/crash) ---"
-  adb -s "$DEVICE" logcat -d 2>/dev/null | grep -iE "djc|serious|python|AndroidRuntime|FATAL|flutter.*error" | tail -120 || true
+  echo "--- logcat (flutter/serious/python/crash) ---"
+  adb -s "$DEVICE" logcat -d -t 3000 2>/dev/null | grep -E "I/flutter|SeriousPython|libpython|AndroidRuntime|FATAL EXCEPTION|DjcNative" | tail -100 || true
   exit 1
 fi

@@ -1171,7 +1171,10 @@ class _MainTabsState extends State<_MainTabs> with WidgetsBindingObserver {
       if (failed > 0) '失败 $failed',
       if (stopped) '已手动停止',
     ];
-    return '运行结果: ${ok ? '已完成' : '异常'}（${parts.join('，')}）';
+    // 失败原因（如「没有有效账号」）保留在摘要行里，用户无需点开卡片即可看到
+    final message = '${data['message'] ?? data['error'] ?? ''}'.trim();
+    return '运行结果: ${ok ? '已完成' : '异常'}（${parts.join('，')}）'
+        '${message.isEmpty ? '' : '：$message'}';
   }
 
   Future<void> _stopRun(HostServer host, PythonRuntime runtime) async {

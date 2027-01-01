@@ -151,12 +151,19 @@ if [ "$MODE" = "release" ]; then
   echo "release APK 已生成: $OUT_DIR/djc_helper_mobile.apk"
   echo "alist 命名副本: $OUT_DIR/DNF蚊子腿小助手_Android_v${APP_VERSION}_by风之凌殇.apk"
 else
-  # 版本号与 version.py 对齐，避免同签名 debug 覆盖 release 时触发 INSTALL_FAILED_VERSION_DOWNGRADE
-  VERSION_LINE="$("$PYTHON_BIN" "$MOBILE_APP/build/get_app_version.py")"
-  read -r APP_VERSION APP_BUILD_NUMBER <<<"$VERSION_LINE"
-  echo "构建 Android debug APK：version=$APP_VERSION buildNumber=$APP_BUILD_NUMBER"
-  flutter build apk --debug \
-    --build-name "$APP_VERSION" \
-    --build-number "$APP_BUILD_NUMBER"
+  if [ "$DEBUG_RELEASE_SIGN" = "1" ]; then
+    # --debug-release-sign：同签名 debug 覆盖 release，版本号须与 version.py 对齐避免降级
+    VERSION_LINE="$("$PYTHON_BIN" "$MOBILE_APP/build/get_app_version.py")"
+    read -r APP_VERSION APP_BUILD_NUMBER <<<"$VERSION_LINE"
+    echo "构建 Android debug APK（release 签名）：version=$APP_VERSION buildNumber=$APP_BUILD_NUMBER"
+    flutter build apk --debug \
+      --build-name "$APP_VERSION" \
+      --build-number "$APP_BUILD_NUMBER"
+  else
+    # 纯 --debug：使用默认版本号，保证与 flutter test integration_test 构建的测试 APK（versionCode 1）一致，
+    # 否则 CI 冒烟预装高版本后再装测试包会触发 INSTALL_FAILED_VERSION_DOWNGRADE
+    echo "构建 Android debug APK：默认版本号（pubspec version）"
+    flutter build apk --debug
+  fi
   echo "debug APK 已生成: $FLUTTER_APP/build/app/outputs/flutter-apk/app-debug.apk"
 fi

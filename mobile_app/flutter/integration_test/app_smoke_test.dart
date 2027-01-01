@@ -40,6 +40,18 @@ void main() {
     expect(find.text('Python 就绪'), findsNothing);
     expect(find.textContaining('by风之凌殇'), findsOneWidget);
 
+    // 首次启动的「从电脑导入已有配置」引导卡（CI 全新安装必弹）：点「稍后自己配」关闭，
+    // 避免弹窗挡住后续对底部操作条与 Tab 的 tap（弹窗在 Python 就绪后异步出现，轮询几次）
+    for (var i = 0; i < 6; i++) {
+      final later = find.text('稍后自己配');
+      if (later.evaluate().isNotEmpty) {
+        await tester.tap(later);
+        await tester.pump(const Duration(milliseconds: 400));
+        break;
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
     // 首次配置 0 账号，底部统一操作条显示 [保存配置] [保存并运行]
     expect(find.text('账号'), findsOneWidget);
     expect(find.text('保存配置'), findsOneWidget);

@@ -1031,7 +1031,7 @@ class BuyInfo(ConfigInterface):
 
         front_count = 2
         back_count = 3
-        display_items = list(self.buy_records[:front_count])
+        display_items: list[BuyRecord | str] = list(self.buy_records[:front_count])
 
         mid_date_placeholder = "." * 10
         mid_time_placeholder = "." * 8

@@ -101,6 +101,7 @@ def inject(text: str) -> str:
 \t\t{ID_SW_UI} /* DjcRunLiveActivity.swift */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DjcRunLiveActivity.swift; sourceTree = "<group>"; }};
 \t\t{ID_SW_ATTRS} /* DjcRunAttributes.swift */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DjcRunAttributes.swift; sourceTree = "<group>"; }};
 \t\t{ID_PLIST} /* Info.plist */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; }};
+\t\t{ID_SW_MANAGER} /* DjcLiveActivityManager.swift */ = {{isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DjcLiveActivityManager.swift; sourceTree = "<group>"; }};
 """
     text = must_replace(text, anchor, filerefs, "PBXFileReference begin")
 

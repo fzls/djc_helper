@@ -51,4 +51,14 @@ if [ -f "$APK" ]; then
   adb -s "$DEVICE" shell pm grant com.djchelper.djc_helper_mobile android.permission.POST_NOTIFICATIONS >/dev/null 2>&1 || true
 fi
 
-flutter test integration_test/app_smoke_test.dart -d "$DEVICE"
+flutter test integration_test/app_smoke_test.dart -d "$DEVICE" || TEST_RC=$?
+
+# 测试失败时转储运行期日志，便于 CI 上诊断 Python 就绪/桥接问题
+if [ "${TEST_RC:-0}" != "0" ]; then
+  echo "=== smoke test failed, dumping device diagnostics ==="
+  echo "--- APK assets (app.zip/libpython) ---"
+  unzip -l "$APK" 2>/dev/null | grep -E "assets/app.zip|libpython" || true
+  echo "--- logcat (djc/serious/python/crash) ---"
+  adb -s "$DEVICE" logcat -d 2>/dev/null | grep -iE "djc|serious|python|AndroidRuntime|FATAL|flutter.*error" | tail -120 || true
+  exit 1
+fi

@@ -247,8 +247,8 @@ def inject(text: str) -> str:
     # 12) Runner target：buildPhases 加 embed、dependencies 加依赖、weak link ActivityKit
     text = must_replace(
         text,
-        "\t\t\t\t3B06AD1E1E4923F5004D2608 /* Thin Binary */,\n",
-        "\t\t\t\t3B06AD1E1E4923F5004D2608 /* Thin Binary */,\n\t\t\t\t"
+        "\t\t\t\t9705A1C41CF9048500538489 /* Embed Frameworks */,\n",
+        "\t\t\t\t9705A1C41CF9048500538489 /* Embed Frameworks */,\n\t\t\t\t"
         + ID_PHASE_EMBED
         + " /* Embed App Extensions */,\n",
         "Runner buildPhases",

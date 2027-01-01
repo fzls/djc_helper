@@ -18,10 +18,10 @@ class AppSettings {
     return File('${dir.path}/ui_settings.json');
   }
 
-  /// 手机端独立的一键登录开关（默认关闭，存本机，不随配置二维码导入导出）。
+  /// 手机端独立的一键登录开关（默认开启，存本机，不随配置二维码导入导出）。
   /// 与 Python mobile_adapter/qq_login.py 读取的 mobile_one_key_login_enabled 键保持一致。
   static final ValueNotifier<bool> mobileOneKeyLogin =
-      ValueNotifier<bool>(false);
+      ValueNotifier<bool>(true);
 
   static Future<Map<String, dynamic>> _readMap() async {
     try {
@@ -53,7 +53,7 @@ class AppSettings {
       } else {
         themeMode.value = ThemeMode.system;
       }
-      mobileOneKeyLogin.value = raw['mobile_one_key_login_enabled'] == true;
+      mobileOneKeyLogin.value = raw['mobile_one_key_login_enabled'] != false;
     } catch (_) {
       // 读取失败保持默认值
     }
@@ -97,6 +97,14 @@ class AppSettings {
     final raw = await _readMap();
     if (raw['background_permission_tip_shown'] == true) return false;
     await _mergeSave({'background_permission_tip_shown': true});
+    return true;
+  }
+
+  /// 一次性介绍「手机 QQ 一键授权登录」功能：未展示过返回 true 并记录为已展示
+  static Future<bool> consumeOneKeyFeatureTipOnce() async {
+    final raw = await _readMap();
+    if (raw['one_key_feature_tip_shown'] == true) return false;
+    await _mergeSave({'one_key_feature_tip_shown': true});
     return true;
   }
 }

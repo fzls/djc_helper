@@ -1043,7 +1043,11 @@ class _MainTabsState extends State<_MainTabs> with WidgetsBindingObserver {
       unawaited(
           runAutoUpdateCheck(runtime, host, trigger: 'end', context: context));
       if (Platform.isAndroid) {
-        unawaited(_maybeRemindBackgroundPermissions());
+        // 两个首次运行提醒错开：后台权限提醒未弹过就先弹它，下一次运行再介绍一键登录功能
+        final remindedPerms = await _maybeRemindBackgroundPermissions();
+        if (!remindedPerms) {
+          unawaited(_maybeRemindOneKeyFeature());
+        }
       }
     }
   }
@@ -1143,9 +1147,9 @@ class _MainTabsState extends State<_MainTabs> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _maybeRemindBackgroundPermissions() async {
-    if (!await AppSettings.consumeBackgroundPermissionTipOnce()) return;
-    if (!mounted) return;
+  Future<bool> _maybeRemindBackgroundPermissions() async {
+    if (!await AppSettings.consumeBackgroundPermissionTipOnce()) return false;
+    if (!mounted) return false;
     final go = await showConfirmDialog(
       context,
       title: '后台运行与定时权限',
@@ -1157,6 +1161,22 @@ class _MainTabsState extends State<_MainTabs> with WidgetsBindingObserver {
     if (go && mounted) {
       await NativeBridge.openBackgroundSettings();
     }
+    return true;
+  }
+
+  /// 一次性介绍一键登录功能与关闭入口（默认开启；用着不顺可关，全自动需搭配无障碍服务）
+  Future<void> _maybeRemindOneKeyFeature() async {
+    if (!await AppSettings.consumeOneKeyFeatureTipOnce()) return;
+    if (!mounted) return;
+    await showMessageDialog(
+      context,
+      '小提示：手机 QQ 一键登录',
+      '小助手默认会先尝试手机 QQ 一键授权登录，可少填密码；但需要在手机 QQ 授权页点一次「同意」，'
+      '若约 30 秒未操作会自动回退账密登录。\n\n'
+      '如果觉得这一步麻烦或用着不顺利，可在【公共配置 → 登录】关闭「手机 QQ 一键授权登录」开关，'
+      '之后账密自动登录会全程自动填表、无需人工操作。\n\n'
+      '想连「同意」也自动点的话，可在【其他功能 → 权限】开启「QQ 授权页自动点击」无障碍服务。',
+    );
   }
 
   String _formatRunResultSummary(Map<String, dynamic> data) {

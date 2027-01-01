@@ -306,7 +306,7 @@ class QQLogin:
             return f"<页面状态读取失败: {e}>"
 
     def _should_try_one_key(self) -> bool:
-        """读取本机 ui_settings.json 中独立的一键登录开关（mobile_one_key_login_enabled，默认 False），不复用 PC 开关。"""
+        """读取本机 ui_settings.json 中独立的一键登录开关（mobile_one_key_login_enabled，默认 True），不复用 PC 开关。"""
         if self.one_key_override is not None:
             return self.one_key_override
         data_dir = os.path.abspath(os.environ.get("DJC_MOBILE_DATA_DIR") or os.getcwd())
@@ -320,10 +320,10 @@ class QQLogin:
                     with open(path, encoding="utf-8") as f:
                         raw = json.load(f)
                     if isinstance(raw, dict):
-                        return raw.get("mobile_one_key_login_enabled", False) is True
+                        return raw.get("mobile_one_key_login_enabled", True) is not False
             except Exception:  # noqa: BLE001
                 continue
-        return False
+        return True
 
     def _emit_login_context(
         self, active: bool, login_mode: str = "", auto: bool = True, mode_desc: str = "", notify: bool = True
